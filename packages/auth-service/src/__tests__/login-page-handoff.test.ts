@@ -12,7 +12,10 @@ import {
   runPageScript,
 } from './__helpers__/login-page-script.js'
 
-vi.mock('../better-auth.js', () => ({ socialProviders: {} }))
+vi.mock('../better-auth.js', () => ({
+  socialProviders: {},
+  genericOAuthProviders: {},
+}))
 
 const { renderLoginPage } = await import('../routes/login-page.js')
 
