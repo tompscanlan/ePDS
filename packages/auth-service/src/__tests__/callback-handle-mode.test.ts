@@ -49,11 +49,13 @@ function makeCtx(
   handleMode: HandleMode | null,
   deleteAuthFlow = vi.fn(),
   requestUri: string = REQUEST_URI,
+  handleDomain = 'pds.example',
 ): AuthServiceContext {
   return {
     config: {
       pdsPublicUrl: 'https://pds.example',
       pdsHostname: 'pds.example',
+      handleDomain,
       epdsCallbackSecret: 'test-callback-secret',
       trustedClients: [],
     },
@@ -258,6 +260,63 @@ describe('auth-service epds-callback handle mode threading', () => {
       expect(url.pathname).toBe('/oauth/epds-callback')
       expect(url.searchParams.get('epds_handle_mode')).toBe('picker')
       expect(url.searchParams.get('handle')).toBe('alice1')
+    } finally {
+      await app.close()
+    }
+  })
+})
+
+describe('a handle domain apart from the PDS hostname', () => {
+  /** The handles the PDS was asked about, by /_internal/check-handle. */
+  function checkedHandles(): string[] {
+    const fetchMock = vi.mocked(globalThis.fetch)
+    return fetchMock.mock.calls
+      .map(([input]) => normalizeFetchUrl(input))
+      .filter((url) => url.pathname === '/_internal/check-handle')
+      .map((url) => url.searchParams.get('handle') ?? '')
+  }
+
+  it('checks a chosen handle under the handle domain, not the hostname', async () => {
+    mocks.getDidByEmail.mockResolvedValue(null)
+    const app = await startApp(
+      makeCtx('picker', vi.fn(), REQUEST_URI, 'example'),
+      makeAuth(),
+    )
+    try {
+      const res = await fetch(`${app.baseUrl}/auth/choose-handle`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          cookie: `${AUTH_FLOW_COOKIE}=flow-1`,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ handle: 'Alice1' }),
+      })
+      expect(res.status).toBe(303)
+      expect(checkedHandles()).toEqual(['alice1.example'])
+      // The callback carries the local part only; pds-core appends its own
+      // (identical) handle domain at the trust boundary.
+      expect(parseRedirect(res).searchParams.get('handle')).toBe('alice1')
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('answers the live availability check with the full handle under the handle domain', async () => {
+    const app = await startApp(
+      makeCtx('picker', vi.fn(), REQUEST_URI, 'example'),
+      makeAuth(),
+    )
+    try {
+      const res = await fetch(`${app.baseUrl}/api/check-handle?handle=alice1`, {
+        headers: { cookie: `${AUTH_FLOW_COOKIE}=flow-1` },
+      })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        available: true,
+        handle: 'alice1.example',
+      })
+      expect(checkedHandles()).toEqual(['alice1.example'])
     } finally {
       await app.close()
     }

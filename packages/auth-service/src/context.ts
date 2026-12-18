@@ -8,6 +8,11 @@ export interface AuthServiceConfig {
   /** Shared HMAC-SHA256 secret for signing epds-callback redirect URLs. */
   epdsCallbackSecret: string
   pdsHostname: string
+  /**
+   * Domain new accounts' handles are made under (no leading dot): the first
+   * of PDS_SERVICE_HANDLE_DOMAINS, else PDS_HOSTNAME. See resolveHandleDomain.
+   */
+  handleDomain: string
   pdsPublicUrl: string
   email: {
     provider: 'smtp' | 'sendgrid' | 'ses' | 'postmark'

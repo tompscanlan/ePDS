@@ -57,6 +57,39 @@ export function validateLocalPart(
   return normalizedLocal
 }
 
+/**
+ * The domain new accounts' handles are made under, without a leading dot.
+ *
+ * Reads the stock PDS setting `PDS_SERVICE_HANDLE_DOMAINS` (a comma-separated
+ * list such as `.example.com`, each entry starting with a dot) and takes its
+ * first entry, so ePDS hands out the same handles a stock PDS on the same
+ * settings would accept. Unset or empty, it falls back to `PDS_HOSTNAME`
+ * (then `localhost`), which is what ePDS has always used.
+ *
+ * Shared so auth-service (handle picker, random handles) and pds-core (the
+ * epds-callback trust boundary) always agree on the suffix.
+ *
+ * Throws on an entry that does not start with a dot: the stock PDS refuses
+ * to start on such a value too, and a handle built from it would be wrong.
+ */
+export function resolveHandleDomain(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const first = (env.PDS_SERVICE_HANDLE_DOMAINS ?? '')
+    .split(',')
+    .map((d) => d.trim())
+    .find(Boolean)
+  if (first) {
+    if (!first.startsWith('.') || first.length < 2) {
+      throw new Error(
+        `PDS_SERVICE_HANDLE_DOMAINS entries must start with a dot (e.g. ".example.com"), got "${first}"`,
+      )
+    }
+    return first.slice(1).toLowerCase()
+  }
+  return env.PDS_HOSTNAME || 'localhost'
+}
+
 /** Valid handle assignment modes for the OAuth signup flow. */
 export const VALID_HANDLE_MODES = [
   'random',

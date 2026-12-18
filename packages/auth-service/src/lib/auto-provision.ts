@@ -21,7 +21,7 @@ export async function autoProvisionAccount(
     ctx.config.pdsPublicUrl,
   )
 
-  const handle = generateRandomHandle(ctx.config.pdsHostname)
+  const handle = generateRandomHandle(ctx.config.handleDomain)
 
   try {
     const res = await fetch(`${pdsUrl}/xrpc/com.atproto.server.createAccount`, {

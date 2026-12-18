@@ -36,6 +36,7 @@ export {
   LOCAL_PART_MAX,
   VALID_HANDLE_MODES,
   resolveHandleMode,
+  resolveHandleDomain,
 } from './handle.js'
 export type { HandleMode } from './handle.js'
 export {

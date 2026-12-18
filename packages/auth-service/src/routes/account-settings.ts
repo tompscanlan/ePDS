@@ -73,7 +73,7 @@ export function createAccountSettingsRouter(
   router.get('/account', requireAuth, async (req: Request, res: Response) => {
     const session = res.locals.betterAuthSession
     const email = session.user.email.toLowerCase()
-    const handleDomain = ctx.config.pdsHostname
+    const handleDomain = ctx.config.handleDomain
 
     // Look up DID from PDS
     const did = await getDidByEmail(email, pdsUrl, internalSecret)
@@ -292,7 +292,7 @@ export function createAccountSettingsRouter(
     async (req: Request, res: Response) => {
       const session = res.locals.betterAuthSession
       const rawHandle = (asRequestString(req.body?.handle) ?? '').trim()
-      const handleDomain = ctx.config.pdsHostname
+      const handleDomain = ctx.config.handleDomain
 
       const normalizedLocal = validateLocalPart(rawHandle, handleDomain)
       if (normalizedLocal === null) {

@@ -46,6 +46,7 @@ import {
   verifyCallback,
   verifyInternalSecret,
   validateLocalPart,
+  resolveHandleDomain,
   resolveClientMetadata,
   getClientCss,
   getEpdsVersion,
@@ -95,8 +96,24 @@ async function main() {
   const secrets = envToSecrets(env)
 
   const authHostname = process.env.AUTH_HOSTNAME || 'auth.localhost'
-  const handleDomain = process.env.PDS_HOSTNAME || 'localhost'
-  const pdsUrl = cfg.service.publicUrl || `https://${handleDomain}`
+  const pdsHostname = process.env.PDS_HOSTNAME || 'localhost'
+  // New accounts' handles go under this domain: the first of
+  // PDS_SERVICE_HANDLE_DOMAINS, else PDS_HOSTNAME. It can differ from the
+  // hostname (handles under example.com, PDS at pds.example.com).
+  const handleDomain = resolveHandleDomain()
+  if (!cfg.identity.serviceHandleDomains.includes(`.${handleDomain}`)) {
+    // Upstream createAccount refuses any handle outside serviceHandleDomains,
+    // so every sign-up would fail. Warn rather than refuse to start, so a
+    // deployment that only signs in existing accounts keeps working.
+    logger.warn(
+      {
+        handleDomain,
+        serviceHandleDomains: cfg.identity.serviceHandleDomains,
+      },
+      'handle domain is not one of the PDS service handle domains: new accounts will be refused',
+    )
+  }
+  const pdsUrl = cfg.service.publicUrl || `https://${pdsHostname}`
 
   // The shared parent domain for cross-subdomain device-session cookies, or
   // null when auth-service and pds-core are on unrelated hostnames (e.g.
@@ -106,7 +123,7 @@ async function main() {
   // /oauth/epds-callback. When null, the broadening is a no-op so device
   // cookies are themselves host-only — emitting host-only clears in that
   // case would evict the freshly-minted session cookies.
-  const cookieDomain = deriveCookieDomain(authHostname, handleDomain)
+  const cookieDomain = deriveCookieDomain(authHostname, pdsHostname)
 
   const pds = await PDS.create(cfg, secrets)
   const ctx = pds.ctx

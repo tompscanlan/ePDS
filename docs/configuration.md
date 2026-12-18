@@ -28,7 +28,7 @@ marked `[shared]` in the per-package `.env.example` files.
 | Variable                   | Description                                                                                                                                                                                                                                                                 |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EPDS_VERSION`             | Override the version string returned by `/health`. In Docker/Railway builds this is set automatically to `<package.json version>+<8-char commit SHA>`. In dev it falls back to the root `package.json` version. Only set this if you need a custom override.                |
-| `PDS_HOSTNAME`             | Your PDS domain — handles will be `<random>.PDS_HOSTNAME`                                                                                                                                                                                                                   |
+| `PDS_HOSTNAME`             | Your PDS domain — handles will be `<random>.PDS_HOSTNAME`, unless [`PDS_SERVICE_HANDLE_DOMAINS`](#handle-domain) is set                                                                                                                                                     |
 | `PDS_PUBLIC_URL`           | Public URL of the PDS (e.g. `https://pds.example.com`). The PDS derives its advertised OAuth `issuer` from it; the Atmosphere hand-off sends that issuer as `iss`                                                                                                           |
 | `EPDS_CALLBACK_SECRET`     | **Required.** HMAC-SHA256 secret signing the `/oauth/epds-callback` redirect — generate with `openssl rand -hex 32`. Both pds-core and auth-service refuse to start if unset.                                                                                               |
 | `EPDS_INTERNAL_SECRET`     | Shared secret for internal service-to-service calls (auth → PDS) — generate with `openssl rand -hex 32`                                                                                                                                                                     |
@@ -37,6 +37,17 @@ marked `[shared]` in the per-package `.env.example` files.
 | `LOG_LEVEL`                | Log verbosity: `fatal`, `error`, `warn`, `info` (default), `debug`, or `trace`. Applied to both pds-core and auth-service.                                                                                                                                                  |
 | `PDS_TERMS_OF_SERVICE_URL` | Public URL of your terms of service. Read by upstream PDS for its own surfaces and by auth-service for the login-page footer line. Both this and `PDS_PRIVACY_POLICY_URL` must be set for the login-page line to render; if either is missing the line is omitted entirely. |
 | `PDS_PRIVACY_POLICY_URL`   | Public URL of your privacy policy. See `PDS_TERMS_OF_SERVICE_URL` above for the join condition.                                                                                                                                                                             |
+
+### Handle domain
+
+New accounts get handles under `PDS_HOSTNAME` (`<name>.pds.example.com`)
+unless `PDS_SERVICE_HANDLE_DOMAINS` is set. That is the stock PDS setting
+for the domains its handles may use: comma-separated, each entry starting
+with a dot. When it is set, ePDS gives new accounts handles under its
+first entry, so a PDS at `pds.example.com` can hand out
+`<name>.example.com`. Set it to the same value on pds-core and
+auth-service. pds-core logs a warning at startup if that domain is not one
+the PDS accepts, since every sign-up would then be refused.
 
 ## PDS Core
 

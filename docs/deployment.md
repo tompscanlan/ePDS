@@ -18,6 +18,11 @@ Point the following records at your server:
 | `auth.pds.example.com` | your server IP                         |
 | `*.pds.example.com`    | your server IP (for handle resolution) |
 
+With handles under another domain (`PDS_SERVICE_HANDLE_DOMAINS=.example.com`,
+see [configuration.md](configuration.md#handle-domain)), point
+`*.example.com` at the server for handle resolution instead of
+`*.pds.example.com`.
+
 ### Configuration
 
 Run the setup script to generate `.env` and `packages/demo/.env` with all

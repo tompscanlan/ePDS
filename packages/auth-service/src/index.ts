@@ -1,4 +1,9 @@
-import { createLogger, getEpdsVersion, requireEnv } from '@certified-app/shared'
+import {
+  createLogger,
+  getEpdsVersion,
+  requireEnv,
+  resolveHandleDomain,
+} from '@certified-app/shared'
 import express from 'express'
 import cookieParser from 'cookie-parser'
 import * as path from 'node:path'
@@ -179,6 +184,7 @@ async function main() {
     sessionSecret: requireEnv('AUTH_SESSION_SECRET'),
     epdsCallbackSecret: requireEnv('EPDS_CALLBACK_SECRET'),
     pdsHostname: process.env.PDS_HOSTNAME || 'localhost',
+    handleDomain: resolveHandleDomain(),
     pdsPublicUrl: process.env.PDS_PUBLIC_URL || 'http://localhost:3000',
     email: {
       provider: (process.env.EMAIL_PROVIDER || 'smtp') as 'smtp',

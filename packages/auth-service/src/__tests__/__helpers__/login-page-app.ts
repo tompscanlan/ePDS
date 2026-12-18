@@ -25,6 +25,7 @@ function makeConfig(dbPath: string): AuthServiceConfig {
     sessionSecret: 'test-session-secret',
     epdsCallbackSecret: 'test-callback-secret',
     pdsHostname: 'test.local',
+    handleDomain: 'test.local',
     pdsPublicUrl: 'https://test.local',
     email: {
       provider: 'smtp',

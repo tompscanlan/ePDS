@@ -53,7 +53,7 @@ export function createChooseHandleRouter(
   const router = createAsyncRouter()
 
   const { pdsUrl, internalSecret } = requireInternalEnv()
-  const handleDomain = ctx.config.pdsHostname
+  const handleDomain = ctx.config.handleDomain
 
   /**
    * Shared guard: validates the auth_flow cookie + session.

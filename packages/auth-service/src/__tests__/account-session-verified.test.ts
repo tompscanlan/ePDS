@@ -23,6 +23,7 @@ const ctx = {
   config: {
     pdsPublicUrl: 'https://pds.example',
     pdsHostname: 'pds.example',
+    handleDomain: 'pds.example',
     otpLength: 6,
     otpCharset: 'numeric',
   },
