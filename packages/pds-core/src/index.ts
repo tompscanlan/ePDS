@@ -47,6 +47,7 @@ import {
   verifyInternalSecret,
   validateLocalPart,
   resolveHandleDomain,
+  promptAfterEpdsSignIn,
   resolveClientMetadata,
   getClientCss,
   getEpdsVersion,
@@ -68,7 +69,7 @@ import {
 } from './cookie-domain.js'
 import { createChooserEnrichmentMiddleware } from './chooser-enrichment.js'
 import { createUpstreamFaviconMiddleware } from './upstream-favicon.js'
-import { createAuthUiGuard, parsePromptTokens } from './auth-ui-guard.js'
+import { createAuthUiGuard } from './auth-ui-guard.js'
 import { loadDeviceAccountEmails } from './lib/device-accounts.js'
 import { handleCallbackError } from './lib/epds-callback-error.js'
 import {
@@ -600,6 +601,12 @@ async function main() {
       //     contract is satisfied. Other prompt tokens ('consent',
       //     'select_account', etc.) stay untouched — only 'login' is
       //     loop-forming.
+      //
+      //   - Strip `create` too. A client that starts sign-up at this PDS
+      //     (prompt=create) has had it: the email sign-in made the
+      //     account if there was none. Left in, the stock UI shows its own
+      //     password sign-up form instead of consent, and the user never
+      //     gets back to the client.
       if (did) {
         const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:'
         const requestId = decodeURIComponent(
@@ -613,19 +620,18 @@ async function main() {
             ...storedRequest.parameters,
             login_hint: did,
           }
-          // Strip the 'login' token from the prompt parameter, leaving any
-          // other tokens (e.g. 'consent') intact. Per OIDC Core §3.1.2.1
-          // prompt is space-delimited; a third-party client could send
-          // 'login consent', and an exact-string strip would miss 'login'
-          // in that case and re-trigger the guard's bounce after every
-          // OTP cycle.
+          // Strip the 'login' and 'create' tokens from the prompt
+          // parameter, leaving any other tokens (e.g. 'consent') intact.
+          // Per OIDC Core §3.1.2.1 prompt is space-delimited; a third-party
+          // client could send 'login consent', and an exact-string strip
+          // would miss 'login' in that case and re-trigger the guard's
+          // bounce after every OTP cycle.
           if (typeof nextParams.prompt === 'string') {
-            const remaining = parsePromptTokens(nextParams.prompt)
-            remaining.delete('login')
-            if (remaining.size === 0) {
+            const prompt = promptAfterEpdsSignIn(nextParams.prompt)
+            if (prompt === undefined) {
               delete nextParams.prompt
             } else {
-              nextParams.prompt = [...remaining].join(' ')
+              nextParams.prompt = prompt
             }
           }
           await store.updateRequest(requestId, { parameters: nextParams })

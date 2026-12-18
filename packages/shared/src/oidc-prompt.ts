@@ -42,3 +42,24 @@ export function parsePromptTokens(value: unknown): Set<string> {
 export function promptHasLogin(value: unknown): boolean {
   return parsePromptTokens(value).has('login')
 }
+
+/** The `prompt` a stored authorization request keeps once ePDS has
+ *  signed the user in (pds-core's `/oauth/epds-callback`), before the
+ *  stock `/oauth/authorize` takes over for consent. Drops the tokens
+ *  the email sign-in has already answered:
+ *
+ *  - `login`: the user has just authenticated. Left in, auth-ui-guard
+ *    bounces the request back to the sign-in page, forever.
+ *  - `create` (Initiating User Registration via OpenID Connect): ePDS's
+ *    sign-in makes the account when the email has none, so sign-up is
+ *    done. Left in, the stock UI shows its own password sign-up form to
+ *    a user who is already signed in, and never returns to the client.
+ *
+ *  Other tokens (`consent`, `select_account`) stay. Returns undefined
+ *  when no token is left, so the caller can delete the parameter. */
+export function promptAfterEpdsSignIn(value: unknown): string | undefined {
+  const remaining = parsePromptTokens(value)
+  remaining.delete('login')
+  remaining.delete('create')
+  return remaining.size ? [...remaining].join(' ') : undefined
+}
