@@ -17,6 +17,7 @@ describe('buildParLookupResponse', () => {
       state: 'st-1',
       client_id: 'https://app.example/m.json',
       issuer: 'http://pds.localhost:3000',
+      prompt: null,
     })
   })
 
@@ -31,6 +32,7 @@ describe('buildParLookupResponse', () => {
       state: null,
       client_id: 'https://app.example/m.json',
       issuer: 'https://pds.example',
+      prompt: null,
     })
   })
 
@@ -40,6 +42,16 @@ describe('buildParLookupResponse', () => {
       state: null,
       client_id: null,
       issuer: null,
+      prompt: null,
     })
+  })
+
+  it('passes the prompt on, so the login page can title a sign-up', () => {
+    expect(
+      buildParLookupResponse(
+        { client_id: 'https://app.example/m.json', prompt: 'create' },
+        'https://pds.example',
+      ).prompt,
+    ).toBe('create')
   })
 })

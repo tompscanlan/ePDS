@@ -11,7 +11,7 @@
  * resolution succeeds; returns null if the hint cannot be resolved or is
  * email-shaped (contains '@') but malformed.
  */
-import { createLogger } from '@certified-app/shared'
+import { createLogger, parsePromptTokens } from '@certified-app/shared'
 
 const logger = createLogger('auth:resolve-login-hint')
 
@@ -104,6 +104,7 @@ export interface ParFields {
   state?: string | null
   client_id?: string | null
   issuer?: string | null
+  prompt?: string | null
 }
 
 /** Memoised PAR lookup: one pds-core round trip per login-page request. */
@@ -157,6 +158,17 @@ export async function fetchParLoginHint(
     'Retrieved login_hint from stored PAR request',
   )
   return data.login_hint
+}
+
+/**
+ * True when the client asked for sign-up (`prompt=create`, Initiating User
+ * Registration via OpenID Connect) in its stored PAR request. The login page
+ * then titles its email step for making an account; the step itself is the
+ * same, since an email that already has an account just signs in.
+ */
+export async function fetchParSignup(lookup: ParLookup): Promise<boolean> {
+  const data = await lookup()
+  return parsePromptTokens(data?.prompt).has('create')
 }
 
 /**

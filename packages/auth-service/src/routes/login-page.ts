@@ -68,6 +68,7 @@ import {
   resolveLoginHint,
   fetchParLoginHint,
   fetchParHandoff,
+  fetchParSignup,
   createParLookup,
 } from '../lib/resolve-login-hint.js'
 import { splitResolvedHint } from '../lib/login-hint.js'
@@ -380,6 +381,10 @@ export function createLoginPageRouter(
       internalSecret,
     )
 
+    // The client asked for sign-up (prompt=create): the email step is titled
+    // for making an account. Same lookup, no extra round trip.
+    const signup = requestUri ? await fetchParSignup(parLookup) : false
+
     let effectiveLoginHint = loginHint ?? null
     if (!skipParHint && !effectiveLoginHint && requestUri) {
       effectiveLoginHint = await fetchParLoginHint(parLookup)
@@ -672,6 +677,7 @@ export function createLoginPageRouter(
         loginHint: prefillEmail,
         flowEmailMasked: flowEmail ? maskEmail(flowEmail) : null,
         initialStep,
+        signup,
         otpAlreadySent,
         csrfToken: res.locals.csrfToken,
         authBasePath: '/api/auth',
@@ -823,6 +829,12 @@ export function renderLoginPage(input: {
    */
   flowEmailMasked?: string | null
   initialStep: 'email' | 'otp'
+  /**
+   * The client asked for sign-up (`prompt=create`). The email step is then
+   * titled "Create your account", with a line for people who already have
+   * one; it works the same either way.
+   */
+  signup?: boolean
   otpAlreadySent: boolean
   csrfToken: string
   authBasePath: string
@@ -867,6 +879,11 @@ export function renderLoginPage(input: {
   const logoHtml = b.logo_uri
     ? `<img src="${escapeHtml(b.logo_uri)}" alt="${escapeHtml(appName)}" class="client-logo">`
     : `<img src="/static/certified-brandmark.svg" alt="Certified" class="client-logo">`
+
+  const emailHeading = opts.signup ? 'Create your account' : 'Sign in'
+  const signupNote = opts.signup
+    ? '<p class="subtitle signup-note">Already have one? Use its email to sign in.</p>'
+    : ''
 
   const inputProps = buildOtpInputProps(opts.otpLength, opts.otpCharset)
   const inputFilter = buildOtpInputFilter(opts.otpCharset)
@@ -926,6 +943,7 @@ export function renderLoginPage(input: {
     .client-logo { max-height: 48px; max-width: 48px; margin: 0 auto 56px; display: block; }
     h1 { font-size: 32px; line-height: 38px; font-weight: 500; margin-bottom: 40px; color: #1A130F; letter-spacing: -0.01em; }
     .subtitle { color: #6b6b6b; margin-bottom: 28px; font-size: 15px; line-height: 1.5; }
+    .signup-note { margin-top: -28px; text-align: center; }
     .field { margin-bottom: 24px; text-align: left; }
     .field label { display: block; font-size: 16px; line-height: 24px; font-weight: 600; color: #1A130F; margin-bottom: 8px; }
     .field input { width: 100%; padding: 14px 20px; border: 1px solid var(--input-border); border-radius: 8px; font-size: 16px; outline: none; background: var(--input-bg); transition: border-color 0.15s; }
@@ -998,10 +1016,11 @@ export function renderLoginPage(input: {
   <div class="page-wrap">
     <div class="container">
     ${logoHtml}
-    <h1 id="heading">${opts.initialStep === 'otp' ? 'Enter your code' : 'Sign in'}</h1>
+    <h1 id="heading">${opts.initialStep === 'otp' ? 'Enter your code' : emailHeading}</h1>
 
     <!-- Step 1: Email entry (calls better-auth sendOtp) -->
     <div id="step-email" class="step-email${opts.initialStep === 'otp' ? ' hidden' : ''}">
+      ${signupNote}
       <form id="form-send-otp">
         <div class="field">
           <label for="email">Enter your email address</label>
@@ -1677,7 +1696,7 @@ export function renderLoginPage(input: {
       function showEmailStep() {
         stepOtp.classList.remove('active');
         stepEmail.classList.remove('hidden');
-        headingEl.textContent = 'Sign in';
+        headingEl.textContent = ${JSON.stringify(emailHeading)};
         if (termsEl) termsEl.style.display = 'block';
         clearError();
         moveFlashTo('flash-slot-email');

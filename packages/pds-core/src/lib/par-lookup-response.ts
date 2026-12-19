@@ -11,6 +11,8 @@ export interface ParLookupResponse {
   state: string | null
   client_id: string | null
   issuer: string | null
+  /** The OIDC `prompt` the client sent (e.g. `create` for sign-up). */
+  prompt: string | null
 }
 
 /** The PAR parameters this endpoint exposes. */
@@ -18,6 +20,7 @@ export interface ParLookupParameters {
   login_hint?: string
   state?: string
   client_id: string
+  prompt?: string
 }
 
 /**
@@ -29,12 +32,19 @@ export function buildParLookupResponse(
   issuer: string,
 ): ParLookupResponse {
   if (!parameters) {
-    return { login_hint: null, state: null, client_id: null, issuer: null }
+    return {
+      login_hint: null,
+      state: null,
+      client_id: null,
+      issuer: null,
+      prompt: null,
+    }
   }
   return {
     login_hint: parameters.login_hint ?? null,
     state: parameters.state ?? null,
     client_id: parameters.client_id,
     issuer,
+    prompt: parameters.prompt ?? null,
   }
 }

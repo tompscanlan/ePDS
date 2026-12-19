@@ -12,6 +12,7 @@ import {
   resolveLoginHint,
   fetchParLoginHint,
   fetchParHandoff,
+  fetchParSignup,
   createParLookup,
 } from '../lib/resolve-login-hint.js'
 
@@ -359,5 +360,46 @@ describe('fetchParHandoff', () => {
       issuer: ISSUER,
     })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('fetchParSignup', () => {
+  const signupFor = async (body: unknown) => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    return fetchParSignup(
+      createParLookup(
+        PDS_URL,
+        'urn:ietf:params:oauth:request_uri:req-abc123',
+        SECRET,
+      ),
+    )
+  }
+
+  it('is true when the client asked for sign-up (prompt=create)', async () => {
+    expect(await signupFor({ prompt: 'create' })).toBe(true)
+  })
+
+  it('reads create among other prompt values', async () => {
+    expect(await signupFor({ prompt: 'login create' })).toBe(true)
+  })
+
+  it('is false for any other prompt, none, or a missing request', async () => {
+    expect(await signupFor({ prompt: 'login' })).toBe(false)
+    expect(await signupFor({ prompt: null })).toBe(false)
+    fetchSpy.mockResolvedValueOnce(new Response('', { status: 404 }))
+    expect(
+      await fetchParSignup(
+        createParLookup(
+          PDS_URL,
+          'urn:ietf:params:oauth:request_uri:req-x',
+          SECRET,
+        ),
+      ),
+    ).toBe(false)
   })
 })

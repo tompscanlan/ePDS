@@ -513,7 +513,7 @@ function renderSettingsPage(opts: {
 
     <section class="section">
       <h2>Handle</h2>
-      <p class="info">Your handle is your public username on the AT Protocol network.</p>
+      <p class="info">This is the name people see and find you by, here and in other Atmosphere apps.</p>
       <div class="setting-row"><strong>Current Handle:</strong> <code>${escapeHtml(opts.currentHandle ?? '(unknown)')}</code></div>
       <form method="POST" action="/account/handle" class="inline-form">
         <input type="hidden" name="csrf" value="${escapeHtml(opts.csrfToken)}">

@@ -606,7 +606,7 @@ export function renderChooseHandlePage(
   <div class="page-wrap">
     <div class="container">
       <h1>Choose your handle</h1>
-      <p class="subtitle">Your handle is your public username on the AT Protocol network.</p>
+      <p class="subtitle">This is the name people see and find you by, here and in other Atmosphere apps.</p>
 
       ${errorHtml}
 

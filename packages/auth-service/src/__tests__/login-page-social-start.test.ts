@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../lib/resolve-login-hint.js', () => ({
   fetchParLoginHint: mocks.fetchParLoginHint,
   createParLookup: () => () => Promise.resolve(null),
+  fetchParSignup: () => Promise.resolve(false),
   resolveLoginHint: mocks.resolveLoginHint,
 }))
 
