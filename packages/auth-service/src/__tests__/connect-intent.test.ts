@@ -11,6 +11,7 @@ import {
   CONNECT_MARKER_MAX_AGE_MS,
   offerableConnect,
   recordRefusedSignIn,
+  sessionProvedInThisFlow,
   refusedConnectProvider,
   startConfirmedConnect,
 } from '../lib/connect-intent.js'
@@ -146,6 +147,40 @@ describe('recordRefusedSignIn', () => {
         identity: IDENTITY,
       })
     }).not.toThrow()
+  })
+})
+
+describe('sessionProvedInThisFlow', () => {
+  const connect = { at: 1000 }
+  const code = (over = {}) => ({ sessionId: 's1', at: 1500, ...over })
+  const session = (over = {}) => ({
+    id: 's1',
+    createdAt: new Date(1400),
+    ...over,
+  })
+  const proved = (c: object | null, s: object | null | undefined) =>
+    sessionProvedInThisFlow({ connect, codeSession: c as never, session: s })
+
+  it('accepts the session an emailed code made on this flow after the note', () => {
+    expect(proved(code(), session())).toBe(true)
+    // At the very same instant counts too.
+    expect(proved(code({ at: 1000 }), session({ createdAt: 1000 }))).toBe(true)
+  })
+
+  it.each([
+    ['no code was entered on this flow', null, session()],
+    ['no session', code(), undefined],
+    ['another session than the code made', code(), session({ id: 's2' })],
+    [
+      'a session older than the note',
+      code(),
+      session({ createdAt: new Date(999) }),
+    ],
+    ['a code verified before the note', code({ at: 999 }), session()],
+    ['a session without an id', code(), session({ id: undefined })],
+    ['a session without a date', code(), session({ createdAt: 'x' })],
+  ])('rejects %s', (_label, c, s) => {
+    expect(proved(c, s)).toBe(false)
   })
 })
 

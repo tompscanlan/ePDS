@@ -452,6 +452,30 @@ describe('auth_flow pending connect (v11, v12)', () => {
     expect(db.beginAuthFlowConnect('c-a', 60_000)?.provider).toBe('github')
   })
 
+  it('records the session an emailed code created on the flow (v13), the latest winning', () => {
+    createFlow('c-code')
+    expect(db.getAuthFlow('c-code')?.codeSession).toBeNull()
+    const before = Date.now()
+    expect(db.recordAuthFlowCodeSession('c-code', 'sess-1')).toBe(true)
+    expect(db.getAuthFlow('c-code')?.codeSession).toMatchObject({
+      sessionId: 'sess-1',
+    })
+    expect(db.getAuthFlow('c-code')?.codeSession?.at).toBeGreaterThanOrEqual(
+      before,
+    )
+    db.recordAuthFlowCodeSession('c-code', 'sess-2')
+    expect(db.getAuthFlow('c-code')?.codeSession?.sessionId).toBe('sess-2')
+    // It is not the pending connect, and clearing that leaves it.
+    db.clearAuthFlowConnect('c-code')
+    expect(db.getAuthFlow('c-code')?.codeSession?.sessionId).toBe('sess-2')
+  })
+
+  it('records no code session for an unknown or expired flow', () => {
+    createFlow('c-code-old', Date.now() - 1000)
+    expect(db.recordAuthFlowCodeSession('nobody', 's')).toBe(false)
+    expect(db.recordAuthFlowCodeSession('c-code-old', 's')).toBe(false)
+  })
+
   it('upgrades a v10 database in place and keeps existing flows', () => {
     const legacyPath = path.join(
       os.tmpdir(),

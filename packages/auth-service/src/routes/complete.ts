@@ -39,6 +39,7 @@ import { fromNodeHeaders } from 'better-auth/node'
 import {
   createLogger,
   signCallback,
+  type AuthFlowConnect,
   type CallbackParams,
 } from '@certified-app/shared'
 import { createAsyncRouter } from '../lib/async-router.js'
@@ -51,6 +52,7 @@ import {
   CONNECT_RETURN_PARAM,
   hasProviderAccount,
   offerableConnect,
+  sessionProvedInThisFlow,
   startConfirmedConnect,
 } from '../lib/connect-intent.js'
 import {
@@ -259,7 +261,10 @@ export function createCompleteRouter(
     res: Response,
     flow: { requestUri: string; clientId: string | null },
     flowId: string,
-  ): Promise<{ sessionEmail: string } | null> {
+  ): Promise<{
+    sessionEmail: string
+    session: { id?: unknown; createdAt?: unknown }
+  } | null> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- better-auth session type not exported
     let session: any
     try {
@@ -308,7 +313,37 @@ export function createCompleteRouter(
       res.redirect(303, loginPageUrlWithError(flow, 'email_unverified'))
       return null
     }
-    return { sessionEmail }
+    return { sessionEmail, session: session.session }
+  }
+
+  /**
+   * The pending connect to ask about, if this request may act on it: it is
+   * pending and fresh, for an available provider, and the session is the
+   * one an emailed code created on this flow after the note was made.
+   * Otherwise null, and the caller drops the note.
+   */
+  function offerFor(
+    flow: {
+      connect: AuthFlowConnect | null
+      codeSession: { sessionId: string; at: number } | null
+    },
+    session: { id?: unknown; createdAt?: unknown },
+  ) {
+    const offer = offerableConnect(
+      flow.connect,
+      configuredConnectOnlyProviders(),
+    )
+    if (
+      !offer ||
+      !sessionProvedInThisFlow({
+        connect: offer.connect,
+        codeSession: flow.codeSession,
+        session,
+      })
+    ) {
+      return null
+    }
+    return offer
   }
 
   router.get('/auth/complete', async (req: Request, res: Response) => {
@@ -388,10 +423,7 @@ export function createCompleteRouter(
     // account. It is never acted on silently: the person is asked first, and
     // what they answer goes to POST /auth/complete/connect.
     if (flow.connect) {
-      const offer = offerableConnect(
-        flow.connect,
-        configuredConnectOnlyProviders(),
-      )
+      const offer = offerFor(flow, found.session)
       // An account that already has this provider connected has nothing to
       // add (and one that cannot be told is not asked either).
       if (
@@ -413,9 +445,11 @@ export function createCompleteRouter(
         )
         return
       }
-      // Anything else (the return from the provider with no error, which
-      // means the account was connected; a note that lapsed; a provider that
-      // is not available any more) has done its work.
+      // Anything else has done its work or cannot be trusted: the return from
+      // the provider with no error (the account was connected), a note that
+      // lapsed, a provider that is not available any more, or a session that
+      // was not proved by a code in this flow (one already in the browser, or
+      // a Google sign-in on the same page).
       logger.info(
         { flowId, provider: flow.connect.provider, state: flow.connect.state },
         'Clearing the pending connect',
@@ -512,7 +546,10 @@ export function createCompleteRouter(
     const found = await requireVerifiedSession(req, res, flow, flowId)
     if (!found) return
 
-    if ((req.body as { choice?: unknown } | undefined)?.choice === 'connect') {
+    if (
+      (req.body as { choice?: unknown } | undefined)?.choice === 'connect' &&
+      offerFor(flow, found.session)
+    ) {
       const connect = await startConfirmedConnect({
         auth,
         db: ctx.db,
@@ -526,8 +563,13 @@ export function createCompleteRouter(
         return
       }
     } else {
-      logger.info({ flowId }, 'Connect skipped: signing in without it')
-      ctx.db.clearAuthFlowConnect(flowId)
+      logger.info(
+        { flowId },
+        'Connect skipped or not allowed: signing in without it',
+      )
+      // Only a note nobody has acted on: one already in flight must stay, for
+      // a repeated POST must not let the provider's answer go unchecked.
+      if (flow.connect?.state === 'pending') ctx.db.clearAuthFlowConnect(flowId)
     }
     res.redirect(303, '/auth/complete')
   })

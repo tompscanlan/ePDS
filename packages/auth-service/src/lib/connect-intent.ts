@@ -16,7 +16,9 @@
  *    callback writes it, and only after better-auth accepted the browser's
  *    OAuth state cookie and the provider's code: a URL someone sends a
  *    victim cannot set it.
- * 2. /auth/complete, once a session exists, does not act on the note by
+ * 2. /auth/complete, once a session exists and only if that session is the
+ *    one an emailed code created on this very flow after the note was made
+ *    ({@link sessionProvedInThisFlow}), does not act on the note by
  *    itself. The note can be left by one person on a page that another
  *    finishes (a shared computer), so it lapses after
  *    {@link CONNECT_MARKER_MAX_AGE_MS}, and the person is asked first:
@@ -133,6 +135,35 @@ export function recordRefusedSignIn(args: {
   } catch (err) {
     logger.error({ err }, 'Failed to note the pending connect on the auth flow')
   }
+}
+
+/**
+ * Whether `session` is the one the person proved their email with in this
+ * flow, after the pending connect was noted: the session an emailed code
+ * created on this flow (better-auth.ts records it from the sign-in
+ * endpoint's `after` hook), made at or after the note.
+ *
+ * A session that was already in the browser (up to 7 days old), or one made
+ * by another method on the same page (a Google sign-in), is not that, and a
+ * connect is not acted on for it: the note was left by an earlier click, and
+ * nothing proves this person is the one who made it.
+ */
+export function sessionProvedInThisFlow(args: {
+  connect: Pick<AuthFlowConnect, 'at'>
+  codeSession: { sessionId: string; at: number } | null
+  session: { id?: unknown; createdAt?: unknown } | null | undefined
+}): boolean {
+  const { connect, codeSession, session } = args
+  if (!codeSession || !session || typeof session.id !== 'string') return false
+  if (session.id !== codeSession.sessionId) return false
+  const created = new Date(
+    session.createdAt as Date | string | number,
+  ).getTime()
+  return (
+    Number.isFinite(created) &&
+    created >= connect.at &&
+    codeSession.at >= connect.at
+  )
 }
 
 /**

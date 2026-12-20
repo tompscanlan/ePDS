@@ -336,6 +336,12 @@ control of the address:
     (no question asked) if the account already has a GitHub connected.
   - **In Account Settings → GitHub**, after signing in by code.
 
+  The question is asked only for the session the person just proved by an
+  emailed code on this sign-in flow, created after the GitHub click. The
+  flow records the session each code makes; a session that was already in
+  the browser (up to 7 days old) or one made by another method on the same
+  page (a Google sign-in) drops the pending connect instead.
+
   A sign-in page left behind on a shared computer cannot connect the first
   person's GitHub to the next person's account: nothing happens silently,
   the question names the GitHub account, and at the second trip only the

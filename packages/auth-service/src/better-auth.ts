@@ -303,6 +303,25 @@ export function refuseOtherConnectIdentity(
 }
 
 /**
+ * Note on the browser's auth flow the session an emailed code just created
+ * there. Never throws: the sign-in must go through.
+ */
+export function recordCodeSession(
+  db: Pick<EpdsDb, 'recordAuthFlowCodeSession'>,
+  flowId: string | null | undefined,
+  context: { newSession?: { session?: { id?: unknown } } | null },
+): void {
+  try {
+    const sessionId = context.newSession?.session?.id
+    if (flowId && typeof sessionId === 'string') {
+      db.recordAuthFlowCodeSession(flowId, sessionId)
+    }
+  } catch (err) {
+    logger.error({ err }, 'Failed to note the code session on the auth flow')
+  }
+}
+
+/**
  * Generic OAuth providers that were configured — exported for use by the
  * login page and account settings. createBetterAuth refills this object in
  * place, like {@link socialProviders}.
@@ -523,6 +542,12 @@ export function createBetterAuth(
             ctx.path,
             logger,
           )
+        }
+        // An emailed code that signed someone in on this auth flow: note
+        // which session it made, so that /auth/complete can tell it from a
+        // session that was already in the browser (lib/connect-intent.ts).
+        if (ctx.path === '/sign-in/email-otp') {
+          recordCodeSession(db, ctx.getCookie(AUTH_FLOW_COOKIE), ctx.context)
         }
         // A connect-only provider's callback that found no connected
         // account: note on this browser's auth flow that it is waiting to be

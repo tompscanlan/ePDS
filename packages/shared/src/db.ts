@@ -44,6 +44,11 @@ export interface AuthFlowRow {
    * {@link EpdsDb.setAuthFlowConnect}.
    */
   connect: AuthFlowConnect | null
+  /**
+   * The session an emailed code created on this flow, or null. See
+   * {@link EpdsDb.recordAuthFlowCodeSession}.
+   */
+  codeSession: { sessionId: string; at: number } | null
   createdAt: number
   expiresAt: number
 }
@@ -71,7 +76,9 @@ export interface AuthFlowConnect {
 }
 
 /** An auth_flow row as selected, before the connect columns are grouped. */
-type AuthFlowRowRaw = Omit<AuthFlowRow, 'connect'> & {
+type AuthFlowRowRaw = Omit<AuthFlowRow, 'connect' | 'codeSession'> & {
+  codeSessionId: string | null
+  codeSessionAt: number | null
   connectProvider: string | null
   connectAccountId: string | null
   connectLogin: string | null
@@ -86,6 +93,8 @@ function toAuthFlowRow(raw: AuthFlowRowRaw): AuthFlowRow {
     connectLogin,
     connectAt,
     connectState,
+    codeSessionId,
+    codeSessionAt,
     ...row
   } = raw
   const known =
@@ -102,7 +111,11 @@ function toAuthFlowRow(raw: AuthFlowRowRaw): AuthFlowRow {
           at: connectAt,
         }
       : null
-  return { ...row, connect }
+  const codeSession =
+    codeSessionId && codeSessionAt != null
+      ? { sessionId: codeSessionId, at: codeSessionAt }
+      : null
+  return { ...row, connect, codeSession }
 }
 
 export class EpdsDb {
@@ -276,6 +289,16 @@ export class EpdsDb {
           ALTER TABLE auth_flow ADD COLUMN connect_login TEXT;
           ALTER TABLE auth_flow ADD COLUMN connect_at INTEGER;
           ALTER TABLE auth_flow ADD COLUMN connect_state TEXT;
+        `)
+      },
+
+      // v13: The session an emailed code created on this flow, so that
+      // /auth/complete can tell a session proved in this flow from one that
+      // was already in the browser (or came from another sign-in method).
+      () => {
+        this.db.exec(`
+          ALTER TABLE auth_flow ADD COLUMN code_session_id TEXT;
+          ALTER TABLE auth_flow ADD COLUMN code_session_at INTEGER;
         `)
       },
     ]
@@ -624,6 +647,26 @@ export class EpdsDb {
     )
   }
 
+  /**
+   * Record that an emailed code was just verified on this flow and created
+   * session `sessionId`. The latest one wins. Returns false, writing
+   * nothing, for an unknown or expired flow.
+   *
+   * It is what ties a session to a sign-in done on this flow: a session
+   * that was already in the browser, or that came from another method (a
+   * Google sign-in on the same page), is not this one.
+   */
+  recordAuthFlowCodeSession(flowId: string, sessionId: string): boolean {
+    const now = Date.now()
+    return (
+      this.db
+        .prepare(
+          `UPDATE auth_flow SET code_session_id = ?, code_session_at = ? WHERE flow_id = ? AND expires_at > ?`,
+        )
+        .run(sessionId, now, flowId, now).changes === 1
+    )
+  }
+
   /** Remove the pending connect from the flow, whatever its state. */
   clearAuthFlowConnect(flowId: string): void {
     this.db
@@ -641,6 +684,7 @@ export class EpdsDb {
        email, handle_mode as handleMode, connect_provider as connectProvider,
        connect_account_id as connectAccountId, connect_login as connectLogin,
        connect_at as connectAt, connect_state as connectState,
+       code_session_id as codeSessionId, code_session_at as codeSessionAt,
        created_at as createdAt, expires_at as expiresAt
        FROM auth_flow WHERE flow_id = ? AND expires_at > ?`,
       )
@@ -656,6 +700,7 @@ export class EpdsDb {
        email, handle_mode as handleMode, connect_provider as connectProvider,
        connect_account_id as connectAccountId, connect_login as connectLogin,
        connect_at as connectAt, connect_state as connectState,
+       code_session_id as codeSessionId, code_session_at as codeSessionAt,
        created_at as createdAt, expires_at as expiresAt
        FROM auth_flow WHERE request_uri = ? AND expires_at > ?
        ORDER BY created_at DESC LIMIT 1`,

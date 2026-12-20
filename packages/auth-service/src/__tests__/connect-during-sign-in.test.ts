@@ -18,6 +18,9 @@
  *   account <login> to <email>?" and can skip, so a flow left behind on a
  *   shared computer cannot connect the first person's GitHub to the next
  *   person's account;
+ * - it is acted on only for the session that an emailed code created on this
+ *   flow after the note: a stale session already in the browser, or one from
+ *   another sign-in method on the same page, drops it;
  * - at the second round trip only the account that was shown is linked;
  * - it is dropped for an account that already has a GitHub connected, and
  *   a GitHub identity that belongs to another account is not moved.
@@ -276,8 +279,11 @@ async function signInWithCode(browser: Browser, email: string) {
   await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })
   const otp = codes.get(email)
   if (!otp) throw new Error(`no code was sent to ${email}`)
+  // The code is verified from this browser, so the request carries its
+  // cookies, among them the flow's.
   const { headers } = await auth.api.signInEmailOTP({
     body: { email, otp },
+    headers: { cookie: browser.cookie },
     returnHeaders: true,
   })
   browser.absorb(headers)
@@ -761,6 +767,107 @@ describe('a flow left behind on a shared computer', () => {
     )
     expect(link).not.toHaveBeenCalled()
     expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('pending')
+  })
+})
+
+describe('the session must be one proved in this flow', () => {
+  it('S2: a stale session already in the browser is not asked, and nothing is linked', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:victim')
+    const browser = new Browser()
+    // An earlier sign-in, left behind (up to seven days of life).
+    await signInWithCode(browser, 'victim@example.com')
+    db.createAuthFlow({
+      flowId: 'flow-1',
+      requestUri: REQUEST_URI,
+      clientId: CLIENT_ID,
+      expiresAt: Date.now() + 3_600_000,
+    })
+    browser.set(FLOW_COOKIE, 'flow-1')
+    await clickGithub(browser, { id: 666, login: 'attacker-gh' })
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('pending')
+
+    // No email code in this flow at all.
+    const link = vi.spyOn(auth.api, 'linkSocialAccount')
+    const done = await complete(browser)
+    expect(done.status).toBe(303)
+    expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+    expect(link).not.toHaveBeenCalled()
+    expect(await githubAccountsOf('victim@example.com')).toEqual([])
+    expect(db.getAuthFlow('flow-1')).toBeUndefined()
+  })
+
+  it('a stale session is not connected to even by a POSTed “Connect”', async () => {
+    const browser = new Browser()
+    await signInWithCode(browser, 'victim@example.com')
+    db.createAuthFlow({
+      flowId: 'flow-1',
+      requestUri: REQUEST_URI,
+      clientId: CLIENT_ID,
+      expiresAt: Date.now() + 3_600_000,
+    })
+    browser.set(FLOW_COOKIE, 'flow-1')
+    await clickGithub(browser, { id: 666, login: 'attacker-gh' })
+    await complete(browser) // sets the csrf cookie
+    const link = vi.spyOn(auth.api, 'linkSocialAccount')
+    const res = await postConnect(browser, 'connect')
+    expect(res.location).toBe('/auth/complete')
+    expect(link).not.toHaveBeenCalled()
+    expect(db.getAuthFlow('flow-1')?.connect).toBeNull()
+  })
+
+  it('a session made by another method on the same page drops it', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    // Alice's GitHub is connected: she can sign in with it.
+    const earlier = openAuthorize(
+      'flow-0',
+      'urn:ietf:params:oauth:request_uri:0',
+    )
+    await clickGithub(earlier, ALICE_GH)
+    await signInWithCode(earlier, 'alice@example.com')
+    await followToGithub(
+      earlier,
+      (await connectYes(earlier)).location,
+      ALICE_GH,
+    )
+
+    // On a new page someone clicks an unconnected GitHub, then signs in with
+    // Alice's connected one instead (not an email code).
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, { id: 666, login: 'attacker-gh' })
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('pending')
+    expect(await clickGithub(browser, ALICE_GH)).toBe('/auth/complete')
+
+    const link = vi.spyOn(auth.api, 'linkSocialAccount')
+    const done = await complete(browser)
+    expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+    expect(link).not.toHaveBeenCalled()
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+  })
+
+  it('an emailed code verified before the GitHub click does not count', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:carol')
+    const browser = openAuthorize('flow-1')
+    await signInWithCode(browser, 'carol@example.com')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await clickGithub(browser, { id: 666, login: 'attacker-gh' })
+    const done = await complete(browser)
+    expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+    expect(await githubAccountsOf('carol@example.com')).toEqual([])
+  })
+
+  it('a code verified on another flow does not count for this one', async () => {
+    const other = openAuthorize('flow-0', 'urn:ietf:params:oauth:request_uri:0')
+    await signInWithCode(other, 'carol@example.com')
+    const browser = openAuthorize('flow-1')
+    // The same browser cookies, but this flow's code was never entered here.
+    for (const pair of other.cookie.split('; ')) {
+      if (!pair.startsWith(FLOW_COOKIE)) browser.absorb([pair])
+    }
+    await clickGithub(browser, { id: 666, login: 'attacker-gh' })
+    const asked = await complete(browser)
+    expect(asked.status).toBe(303)
+    expect(db.getAuthFlow('flow-1')).toBeDefined()
+    expect(db.getAuthFlow('flow-1')?.connect).toBeNull()
   })
 })
 
