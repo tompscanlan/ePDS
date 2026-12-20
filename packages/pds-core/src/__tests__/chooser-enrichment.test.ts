@@ -697,9 +697,21 @@ describe('the auth-service URL the chooser links go to', () => {
     const script = buildChooserEnrichmentScript()
     expect(script).toContain(ANOTHER_ACCOUNT_URL_JS)
     expect(script).toContain("buildAnotherAccountUrl(authOrigin, 'signup')")
-    // "Another account" and the last Sign out set no entry.
+    // "Another account" marks itself; the last Sign out sets no entry.
+    expect(script).toContain("'another-account',")
     expect(script).toContain(
-      'window.location.href = buildAnotherAccountUrl(authOrigin);',
+      "left.length === 0 && authOrigin ? buildAnotherAccountUrl(authOrigin) : ''",
+    )
+  })
+
+  it('Another account: the same forced fresh sign-in, marked epds_entry=another-account', () => {
+    const u = urlFor(CHOOSER_QUERY, 'another-account') as URL
+    expect(u.searchParams.get('epds_entry')).toBe('another-account')
+    expect(u.searchParams.get('prompt')).toBe('login')
+    expect(u.searchParams.get('epds_skip_par_hint')).toBe('1')
+    expect(u.searchParams.get('login_hint')).toBeNull()
+    expect(u.searchParams.get('request_uri')).toBe(
+      'urn:ietf:params:oauth:request_uri:req-1',
     )
   })
 

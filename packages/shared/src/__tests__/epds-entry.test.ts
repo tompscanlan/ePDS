@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  EPDS_ENTRY_ANOTHER_ACCOUNT,
   EPDS_ENTRY_PARAM,
   EPDS_ENTRY_SIGNUP,
   parseEpdsEntry,
@@ -12,6 +13,7 @@ describe('parseEpdsEntry', () => {
 
   it('accepts exactly the values the chooser sets', () => {
     expect(parseEpdsEntry(EPDS_ENTRY_SIGNUP)).toBe('signup')
+    expect(parseEpdsEntry(EPDS_ENTRY_ANOTHER_ACCOUNT)).toBe('another-account')
   })
 
   it('takes nothing else', () => {
@@ -21,6 +23,7 @@ describe('parseEpdsEntry', () => {
       '',
       'Signup',
       'signup ',
+      'another_account',
       ['signup'],
       { 0: 'signup' },
       1,

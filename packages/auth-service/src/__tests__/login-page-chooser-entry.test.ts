@@ -2,7 +2,8 @@
  * The account chooser's links reach the email page marked with the
  * ePDS-private `epds_entry` parameter, so the page can say what the person
  * chose: "Sign up" opens the page in its sign-up mode ("Create your
- * account"). The parameter only changes wording: session reuse is still
+ * account"), "Another account" titles it "Sign in with another account". The
+ * parameter only changes wording: session reuse is still
  * decided by prompt=login, and a value the page does not know is ignored.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -85,6 +86,40 @@ describe('GET /oauth/authorize from the account chooser', () => {
     expect(html).toContain('<h1 id="heading">Create your account</h1>')
     expect(html).toContain('Already have one? Use its email to sign in.')
     expect(html).toContain('id="email"')
+  })
+
+  it('titles the email page "Sign in with another account" for the chooser Another account', async () => {
+    const { status, html } = await authorize(
+      { ...REBIND, epds_entry: 'another-account' },
+      DEVICE_SESSION,
+    )
+
+    expect(status).toBe(200)
+    expect(html).toContain('<h1 id="heading">Sign in with another account</h1>')
+    expect(html).not.toContain('Already have one?')
+    expect(html).toContain('id="email"')
+  })
+
+  it('puts what the person clicked ahead of a client that asks for sign-up', async () => {
+    parPrompt = 'create'
+
+    const { html } = await authorize({
+      ...REBIND,
+      epds_entry: 'another-account',
+    })
+
+    expect(html).toContain('<h1 id="heading">Sign in with another account</h1>')
+    expect(html).not.toContain('Already have one?')
+  })
+
+  it('does not weaken session reuse for Another account either', async () => {
+    const { status, location } = await authorize(
+      { epds_entry: 'another-account' },
+      DEVICE_SESSION,
+    )
+
+    expect(status).toBe(302)
+    expect(location).not.toContain(app.baseUrl)
   })
 
   it('keeps "Sign in" for every other entry', async () => {

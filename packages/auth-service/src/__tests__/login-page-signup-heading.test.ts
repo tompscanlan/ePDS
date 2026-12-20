@@ -22,6 +22,28 @@ describe('renderLoginPage sign-up heading', () => {
     expect(html).toContain('headingEl.textContent = "Create your account";')
   })
 
+  it('titles it "Sign in with another account" when the chooser\'s Another account led here', () => {
+    const html = renderLoginPage({
+      ...LOGIN_PAGE_OPTIONS,
+      anotherAccount: true,
+    })
+    expect(html).toContain('<h1 id="heading">Sign in with another account</h1>')
+    expect(html).not.toContain('Already have one?')
+    // "Use different email" goes back to the same title.
+    expect(html).toContain(
+      'headingEl.textContent = "Sign in with another account";',
+    )
+  })
+
+  it('lets sign-up win if both are somehow set', () => {
+    const html = renderLoginPage({
+      ...LOGIN_PAGE_OPTIONS,
+      signup: true,
+      anotherAccount: true,
+    })
+    expect(html).toContain('<h1 id="heading">Create your account</h1>')
+  })
+
   it('keeps "Enter your code" on the code step', () => {
     const html = renderLoginPage({
       ...LOGIN_PAGE_OPTIONS,

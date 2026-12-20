@@ -11,9 +11,16 @@ export const EPDS_ENTRY_PARAM = 'epds_entry'
 /** The chooser's "Sign up": the page is titled for making an account. */
 export const EPDS_ENTRY_SIGNUP = 'signup'
 
-export type EpdsEntry = typeof EPDS_ENTRY_SIGNUP
+/** The chooser's "Another account": the page is titled for signing in with one. */
+export const EPDS_ENTRY_ANOTHER_ACCOUNT = 'another-account'
+
+export type EpdsEntry =
+  | typeof EPDS_ENTRY_SIGNUP
+  | typeof EPDS_ENTRY_ANOTHER_ACCOUNT
 
 /** The entry a query value names, or null for anything else. */
 export function parseEpdsEntry(raw: unknown): EpdsEntry | null {
-  return raw === EPDS_ENTRY_SIGNUP ? EPDS_ENTRY_SIGNUP : null
+  return raw === EPDS_ENTRY_SIGNUP || raw === EPDS_ENTRY_ANOTHER_ACCOUNT
+    ? raw
+    : null
 }

@@ -41,6 +41,7 @@
 import { randomBytes } from 'node:crypto'
 import { type Router, type Request, type Response } from 'express'
 import {
+  EPDS_ENTRY_ANOTHER_ACCOUNT,
   EPDS_ENTRY_PARAM,
   EPDS_ENTRY_SIGNUP,
   escapeHtml,
@@ -401,13 +402,16 @@ export function createLoginPageRouter(
     // The email step is titled for making an account when the client asked
     // for sign-up (prompt=create in the PAR request; same lookup, no extra
     // round trip) or the person chose "Sign up" on the account chooser,
-    // which marks its link epds_entry=signup. Only the wording follows:
-    // session reuse is still decided by prompt=login, which that link also
-    // sets.
+    // which marks its link epds_entry=signup. "Another account" marks its
+    // link epds_entry=another-account: that choice outranks a client's
+    // prompt=create, since the person just said they are signing in. Only
+    // the wording follows: session reuse is still decided by prompt=login,
+    // which both links also set.
     const entry = parseEpdsEntry(req.query[EPDS_ENTRY_PARAM])
+    const anotherAccount = entry === EPDS_ENTRY_ANOTHER_ACCOUNT
     const signup =
       entry === EPDS_ENTRY_SIGNUP ||
-      (requestUri ? await fetchParSignup(parLookup) : false)
+      (!anotherAccount && requestUri ? await fetchParSignup(parLookup) : false)
 
     // pds-core holds no live request for this request_uri: it went five
     // minutes without a visit, was already used, or never existed. Handing
@@ -744,6 +748,7 @@ export function createLoginPageRouter(
         flowEmailMasked: flowEmail ? maskEmail(flowEmail) : null,
         initialStep,
         signup,
+        anotherAccount,
         otpAlreadySent,
         backToApp: await resolveBackToApp(effectiveClientId),
         csrfToken: res.locals.csrfToken,
@@ -935,6 +940,12 @@ export function renderLoginPage(input: {
    * one; it works the same either way.
    */
   signup?: boolean
+  /**
+   * The person chose "Another account" on the account chooser: the email
+   * step is titled "Sign in with another account". Ignored when `signup` is
+   * set.
+   */
+  anotherAccount?: boolean
   otpAlreadySent: boolean
   csrfToken: string
   authBasePath: string
@@ -980,7 +991,11 @@ export function renderLoginPage(input: {
     ? `<img src="${escapeHtml(b.logo_uri)}" alt="${escapeHtml(appName)}" class="client-logo">`
     : `<img src="/static/certified-brandmark.svg" alt="Certified" class="client-logo">`
 
-  const emailHeading = opts.signup ? 'Create your account' : 'Sign in'
+  const emailHeading = opts.signup
+    ? 'Create your account'
+    : opts.anotherAccount
+      ? 'Sign in with another account'
+      : 'Sign in'
   const signupNote = opts.signup
     ? '<p class="subtitle signup-note">Already have one? Use its email to sign in.</p>'
     : ''

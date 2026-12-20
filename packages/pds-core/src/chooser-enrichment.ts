@@ -28,6 +28,7 @@ import type {
   ResolveClientMetadataOptions,
 } from '@certified-app/shared'
 import {
+  EPDS_ENTRY_ANOTHER_ACCOUNT,
   EPDS_ENTRY_PARAM,
   EPDS_ENTRY_SIGNUP,
   resolveHandleMode,
@@ -241,7 +242,8 @@ export function buildChooserEnrichmentScript(): string {
   // The optional 'entry' says which control was clicked: it is added as the
   // ePDS-private epds_entry parameter, which only changes how auth-service
   // words its page. "Sign up" passes 'signup' (the page is then titled for
-  // making an account); it is not a security signal, prompt=login above is
+  // making an account), "Another account" 'another-account' (titled for
+  // signing in with another account); it is not a security signal, prompt=login above is
   // what stops an existing session being reused.
   //
   // Returns '' when there is no request_uri in the current URL
@@ -509,7 +511,10 @@ export function buildChooserEnrichmentScript(): string {
       function (e) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        window.location.href = buildAnotherAccountUrl(authOrigin);
+        window.location.href = buildAnotherAccountUrl(
+          authOrigin,
+          '${EPDS_ENTRY_ANOTHER_ACCOUNT}',
+        );
       },
       true,
     );
