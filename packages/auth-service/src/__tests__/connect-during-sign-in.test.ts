@@ -871,6 +871,56 @@ describe('the session must be one proved in this flow', () => {
   })
 })
 
+describe('?epds_connect=failed is honoured only for a connect in flight', () => {
+  it('S3: a typed one skips nothing: the error bounce still happens', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:victim')
+    const browser = new Browser()
+    await signInWithCode(browser, 'victim@example.com')
+    db.createAuthFlow({
+      flowId: 'flow-1',
+      requestUri: REQUEST_URI,
+      clientId: CLIENT_ID,
+      expiresAt: Date.now() + 3_600_000,
+    })
+    browser.set(FLOW_COOKIE, 'flow-1')
+
+    const typed = await complete(browser, '?epds_connect=failed&error=x')
+    const url = new URL(typed.location ?? '', 'https://auth.example')
+    expect(url.pathname).toBe('/oauth/authorize')
+    expect(url.searchParams.get('epds_social_error')).toBe('failed')
+    // The same error without the parameter bounces the same way.
+    const plain = await complete(browser, '?error=x')
+    expect(plain.location).toBe(typed.location)
+  })
+
+  it('a pending connect that nobody started is not “in flight” either', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    const typed = await complete(browser, '?epds_connect=failed&error=x')
+    expect(typed.status).toBe(303)
+    expect(new URL(typed.location ?? '', 'https://auth.example').pathname).toBe(
+      '/oauth/authorize',
+    )
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('pending')
+  })
+
+  it('a real failed return, after the person said yes, still signs in', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    const hop = await connectYes(browser)
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('in-flight')
+    const done = await complete(
+      browser,
+      '?epds_connect=failed&error=access_denied',
+    )
+    expect(done.location).toBe('/auth/choose-handle')
+    expect(db.getAuthFlow('flow-1')?.connect).toBeNull()
+    expect(hop.location).toMatch(/^https:\/\/github\.com\//)
+  })
+})
+
 describe('when the connect cannot go ahead', () => {
   it('does not ask an account that already has a different GitHub connected', async () => {
     mocks.getDidByEmail.mockResolvedValue('did:plc:alice')

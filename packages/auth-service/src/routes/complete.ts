@@ -372,7 +372,14 @@ export function createCompleteRouter(
     // provider, or the identity belongs to another account) also comes back
     // with ?error=, but the person has already proved their email by code:
     // sign them in as usual, without the connection.
-    const connectFailed = req.query[CONNECT_RETURN_PARAM] === CONNECT_FAILED
+    //
+    // The parameter is only a claim in a URL anyone can type, so it counts
+    // only when this flow has a connect in flight (or one that ended in a
+    // mismatch), which the browser's own start of the connect recorded.
+    const connectFailed =
+      req.query[CONNECT_RETURN_PARAM] === CONNECT_FAILED &&
+      (flow.connect?.state === 'in-flight' ||
+        flow.connect?.state === 'mismatch')
     if (connectFailed) {
       const mismatch = flow.connect?.state === 'mismatch'
       logger.info(
