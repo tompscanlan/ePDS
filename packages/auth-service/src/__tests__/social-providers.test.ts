@@ -30,15 +30,38 @@ describe('Social provider detection', () => {
     expect(providers.google?.clientSecret).toBe('google-client-secret')
   })
 
-  it('enables nothing but Google, whatever else is in the environment', () => {
-    // GitHub sign-in was removed; its old env vars must not bring it back.
+  it('enables Google and GitHub only for the providers whose pair is set', () => {
     const providers = buildSocialProviders({
       GOOGLE_CLIENT_ID: 'gid',
       GOOGLE_CLIENT_SECRET: 'gsecret',
       GITHUB_CLIENT_ID: 'ghid',
       GITHUB_CLIENT_SECRET: 'ghsecret',
+      // Not a provider ePDS knows (yet).
+      FACEBOOK_CLIENT_ID: 'fbid',
+      FACEBOOK_CLIENT_SECRET: 'fbsecret',
     })
-    expect(Object.keys(providers)).toEqual(['google'])
+    expect(Object.keys(providers).sort()).toEqual(['github', 'google'])
+  })
+
+  it('enables GitHub when both GITHUB env vars are set, as a connect-only provider', () => {
+    const { github } = buildSocialProviders({
+      GITHUB_CLIENT_ID: 'ghid',
+      GITHUB_CLIENT_SECRET: 'ghsecret',
+    })
+    expect(github?.clientId).toBe('ghid')
+    expect(github?.clientSecret).toBe('ghsecret')
+    // Never creates a user, and asks GitHub for no scope at all.
+    expect(github?.disableSignUp).toBe(true)
+    expect(github?.disableDefaultScope).toBe(true)
+    expect(github?.scope).toBeUndefined()
+  })
+
+  it.each([
+    ['only the id', { GITHUB_CLIENT_ID: 'ghid' }],
+    ['only the secret', { GITHUB_CLIENT_SECRET: 'ghsecret' }],
+    ['an empty secret', { GITHUB_CLIENT_ID: 'ghid', GITHUB_CLIENT_SECRET: '' }],
+  ])('leaves GitHub off with %s', (_label, env) => {
+    expect('github' in buildSocialProviders(env)).toBe(false)
   })
 
   it('excludes Google when only client_id set (no secret)', () => {

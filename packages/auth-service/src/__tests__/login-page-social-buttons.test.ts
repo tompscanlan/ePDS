@@ -8,7 +8,7 @@
  * The behavioural tests run the page's real inline script (see
  * __helpers__/login-page-script) and click a button.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   jsonResponse,
   LOGIN_PAGE_OPTIONS,
@@ -25,6 +25,7 @@ vi.mock('../better-auth.js', () => ({
 }))
 
 const { renderLoginPage } = await import('../routes/login-page.js')
+const { socialProviders } = await import('../better-auth.js')
 
 function render(
   overrides: Partial<Parameters<typeof renderLoginPage>[0]> = {},
@@ -263,15 +264,97 @@ describe('renderLoginPage social sign-in opt-in', () => {
     }
   })
 
-  it('ignores unknown and removed providers and a non-array value', () => {
+  it('ignores unknown providers and a non-array value', () => {
     expect(
-      render({ branding: { epds_social_providers: ['github', 'facebook'] } }),
+      render({ branding: { epds_social_providers: ['facebook', 'twitter'] } }),
     ).not.toContain('data-social-provider="')
     expect(
       render({
         branding: { epds_social_providers: 'google' as unknown as string[] },
       }),
     ).not.toContain('data-social-provider="')
+  })
+})
+
+describe('renderLoginPage GitHub button', () => {
+  const branding = { epds_social_providers: ['google', 'github'] }
+  const configured = { clientId: 'github-id', clientSecret: 'github-secret' }
+
+  afterEach(() => {
+    delete (socialProviders as Record<string, unknown>).github
+  })
+
+  it('renders only when the operator configured GitHub and the app lists it', () => {
+    const github = 'data-social-provider="github"'
+    const set = (on: boolean) => {
+      if (on) (socialProviders as Record<string, unknown>).github = configured
+      else delete (socialProviders as Record<string, unknown>).github
+    }
+
+    set(true)
+    expect(render({ branding })).toContain(github)
+    expect(
+      render({ branding: { epds_social_providers: ['google'] } }),
+    ).not.toContain(github)
+    expect(render({ branding: {} })).not.toContain(github)
+
+    set(false)
+    expect(render({ branding })).not.toContain(github)
+  })
+
+  it('has the GitHub mark and label, after Google', () => {
+    ;(socialProviders as Record<string, unknown>).github = configured
+    const html = render({ branding })
+    const button = html.slice(
+      html.indexOf('<button type="button" class="btn-social btn-github"'),
+    )
+    expect(button).toContain('data-social-provider="github"')
+    expect(button.slice(0, button.indexOf('</button>'))).toMatch(
+      /<svg viewBox="0 0 16 16"[^>]*aria-hidden="true"[\s\S]*Sign in with GitHub/,
+    )
+    expect(html.indexOf('data-social-provider="google"')).toBeLessThan(
+      html.indexOf('data-social-provider="github"'),
+    )
+  })
+
+  it('lets the page script follow only github.com for it', () => {
+    ;(socialProviders as Record<string, unknown>).github = configured
+    expect(render({ branding })).toContain('"github":"https://github.com"')
+  })
+
+  it('clicking it POSTs the provider with the provider named in the error return', async () => {
+    ;(socialProviders as Record<string, unknown>).github = configured
+    const url =
+      'https://github.com/login/oauth/authorize?client_id=github-id&state=s'
+    const { buttons, assign, fetchSpy, elements } = runPage(
+      () => jsonResponse(200, { url, redirect: true }),
+      render({ branding }),
+    )
+    // GitHub is not sent an email hint: only Google takes one.
+    elements.emailInput.value = 'alice@example.com'
+
+    await buttons.github.click()
+
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body as string)).toEqual({
+      provider: 'github',
+      callbackURL: '/auth/complete',
+      errorCallbackURL: '/auth/complete?epds_social_provider=github',
+    })
+    expect(assign).toHaveBeenCalledWith(url)
+  })
+
+  it('refuses to follow a URL that is not on github.com', async () => {
+    ;(socialProviders as Record<string, unknown>).github = configured
+    const { buttons, assign, flash } = runPage(
+      () =>
+        jsonResponse(200, {
+          url: 'https://github.com.evil.example/login/oauth/authorize',
+        }),
+      render({ branding }),
+    )
+    await buttons.github.click()
+    expect(assign).not.toHaveBeenCalled()
+    expect(flash.text).toBe('Could not start sign-in. Please try again.')
   })
 })
 

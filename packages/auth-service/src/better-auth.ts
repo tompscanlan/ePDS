@@ -6,7 +6,8 @@
  * - Google sign-in (only when its env vars are set)
  * - Connect-only providers (see lib/connect-only-providers.ts), each only
  *   when its env vars are set: OpenStreetMap through the generic OAuth
- *   plugin (lib/openstreetmap.ts)
+ *   plugin (lib/openstreetmap.ts), GitHub as a built-in social provider
+ *   (lib/github.ts)
  * - Session lifetime from env vars
  * - An `after` hook that surfaces OTP verification failures in our logs,
  *   with the user's email attached (see logOtpVerificationFailure below)
@@ -21,7 +22,7 @@ import { generateRandomString } from 'better-auth/crypto'
 import { getMigrations } from 'better-auth/db/migration'
 import { emailOTP, genericOAuth } from 'better-auth/plugins'
 import type { GenericOAuthConfig } from 'better-auth/plugins'
-import type { GoogleOptions } from 'better-auth/social-providers'
+import type { GithubOptions, GoogleOptions } from 'better-auth/social-providers'
 import Database from 'better-sqlite3'
 import type { EmailSender } from './email/sender.js'
 import { flowEmailPlugin } from './lib/flow-email-plugin.js'
@@ -31,6 +32,7 @@ import {
   CONNECT_ONLY_PROVIDERS,
   type ConnectOnlyProvider,
 } from './lib/connect-only-providers.js'
+import { buildGithubOptions } from './lib/github.js'
 import { buildOpenStreetMapConfig } from './lib/openstreetmap.js'
 import { ensurePdsUrl } from './lib/pds-url.js'
 import { hasVerifiedEmail } from './lib/verified-email.js'
@@ -158,6 +160,8 @@ const AUTH_FLOW_COOKIE = 'epds_auth_flow'
 /** The social providers passed to better-auth, keyed by provider id. */
 export interface SocialProvidersConfig {
   google?: GoogleOptions
+  /** Connect-only (lib/github.ts). */
+  github?: GithubOptions
 }
 
 /**
@@ -185,6 +189,15 @@ export function buildSocialProviders(
       prompt: 'select_account',
       mapProfileToUser: mapGoogleProfileToUser,
     }
+  }
+
+  const github = buildGithubOptions(env)
+  if (github) {
+    providers.github = github
+  } else if (env.GITHUB_CLIENT_ID || env.GITHUB_CLIENT_SECRET) {
+    logger.warn(
+      'GitHub sign-in is off: set both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to enable it',
+    )
   }
 
   return providers
@@ -407,6 +420,7 @@ export function createBetterAuth(
   )
 
   delete socialProviders.google
+  delete socialProviders.github
   Object.assign(socialProviders, buildSocialProviders())
 
   delete genericOAuthProviders.openstreetmap

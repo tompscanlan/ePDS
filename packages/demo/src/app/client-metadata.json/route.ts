@@ -81,9 +81,10 @@ export async function GET() {
     // (resolves handle → PDS → fresh PAR against that PDS). See
     // docs/tutorial.md, "Optional: offer Atmosphere handle sign-in".
     epds_handle_login_url: `${baseUrl}/api/oauth/handoff`,
-    // Opt in to the "Sign in with Google" and "Sign in with OpenStreetMap"
-    // buttons; each renders only on an auth service that has it configured.
-    epds_social_providers: ['google', 'openstreetmap'],
+    // Opt in to the "Sign in with Google", "Sign in with OpenStreetMap" and
+    // "Sign in with GitHub" buttons; each renders only on an auth service
+    // that has it configured.
+    epds_social_providers: ['google', 'openstreetmap', 'github'],
     ...(process.env.EPDS_SKIP_CONSENT_ON_SIGNUP === 'true' && {
       epds_skip_consent_on_signup: true,
     }),

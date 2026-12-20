@@ -39,7 +39,7 @@ describe('providerAuthorizationUrl', () => {
     expect(providerAuthorizationUrl('google', url)).toBeNull()
   })
 
-  it.each(['github', 'toString', '__proto__'])(
+  it.each(['facebook', 'toString', '__proto__'])(
     'refuses an unknown provider (%s)',
     (provider) => {
       expect(providerAuthorizationUrl(provider, GOOGLE_URL)).toBeNull()
@@ -80,6 +80,36 @@ describe('providerAuthorizationUrl for OpenStreetMap', () => {
     expect(providerOrigins({})).toEqual({
       google: 'https://accounts.google.com',
       openstreetmap: 'https://www.openstreetmap.org',
+      github: 'https://github.com',
     })
+  })
+})
+
+describe('providerAuthorizationUrl for GitHub', () => {
+  const GITHUB_URL =
+    'https://github.com/login/oauth/authorize?client_id=gh-id&state=s'
+
+  it('accepts an https URL on github.com', () => {
+    expect(providerAuthorizationUrl('github', GITHUB_URL, {})).toBe(GITHUB_URL)
+  })
+
+  it.each([
+    ['an http URL', 'http://github.com/login/oauth/authorize'],
+    ['another host', 'https://evil.example/login/oauth/authorize'],
+    [
+      'a look-alike host',
+      'https://github.com.evil.example/login/oauth/authorize',
+    ],
+    ['a sub-domain', 'https://gist.github.com/login/oauth/authorize'],
+    ['userinfo before another host', 'https://github.com@evil.example/'],
+    ['an explicit port', 'https://github.com:8443/login/oauth/authorize'],
+    ['Google’s server', GOOGLE_URL],
+  ])('refuses %s', (_label, url) => {
+    expect(providerAuthorizationUrl('github', url, {})).toBeNull()
+  })
+
+  it('does not accept GitHub’s server for another provider', () => {
+    expect(providerAuthorizationUrl('google', GITHUB_URL, {})).toBeNull()
+    expect(providerAuthorizationUrl('openstreetmap', GITHUB_URL, {})).toBeNull()
   })
 })

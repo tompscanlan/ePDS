@@ -46,6 +46,12 @@ describe('socialSignInErrorMessage', () => {
     expect(socialSignInErrorMessage(code)).toBeNull()
   })
 
+  it('names GitHub in its messages', () => {
+    expect(socialSignInErrorMessage('failed', 'github')).toBe(
+      'Could not sign in with GitHub. Please try again, or sign in with your email instead.',
+    )
+  })
+
   it('tells an unconnected OpenStreetMap user how to connect it', () => {
     expect(socialSignInErrorMessage('not_connected', 'openstreetmap')).toBe(
       "This OpenStreetMap account isn't connected to an account here yet. Sign in with your email once, then connect it in your account settings.",

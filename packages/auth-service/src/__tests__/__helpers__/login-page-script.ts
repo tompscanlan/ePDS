@@ -143,7 +143,8 @@ export interface PageElements {
 
 /** What a test drives and observes on a page script run by runPageScript. */
 export interface PageScriptHandles {
-  buttons: { google: FakeButton }
+  /** The Google button, and any other social button the page renders. */
+  buttons: { google: FakeButton } & Record<string, FakeButton>
   elements: PageElements
   /** `window.location.assign`. */
   assign: Mock<(url: string) => void>
@@ -167,8 +168,11 @@ export function runPageScript(
   html: string,
   fetchImpl: FetchImpl,
 ): PageScriptHandles {
-  const buttons = {
+  const buttons: { google: FakeButton } & Record<string, FakeButton> = {
     google: fakeElement({ 'data-social-provider': 'google' }),
+  }
+  for (const [, provider] of html.matchAll(/data-social-provider="(\w+)"/g)) {
+    buttons[provider] ??= fakeElement({ 'data-social-provider': provider })
   }
   const sendOtpButton = fakeElement()
   const verifyButton = fakeElement()
@@ -222,7 +226,7 @@ export function runPageScript(
   }
   const fakeDocument: Record<string, unknown> = {
     querySelectorAll: (selector: string) =>
-      selector === '[data-social-provider]' ? [buttons.google] : [],
+      selector === '[data-social-provider]' ? Object.values(buttons) : [],
     querySelector: (selector: string) =>
       selector in bySelector ? bySelector[selector] : absorbing(),
     getElementById: (id: string) => (id in byId ? byId[id] : absorbing()),

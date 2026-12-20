@@ -29,13 +29,20 @@
  * display names and the error text follow from this list.
  */
 import {
+  GITHUB_ORIGIN,
+  GITHUB_PROVIDER_ID,
+  parseGithubAccountId,
+} from './github.js'
+import {
   OSM_PROVIDER_ID,
   osmIssuer,
   parseOsmAccountId,
 } from './openstreetmap.js'
 
 /** The ids of {@link CONNECT_ONLY_PROVIDERS}. */
-export type ConnectOnlyProviderId = typeof OSM_PROVIDER_ID
+export type ConnectOnlyProviderId =
+  | typeof OSM_PROVIDER_ID
+  | typeof GITHUB_PROVIDER_ID
 
 export interface ConnectOnlyProvider {
   /** better-auth provider id; also the callback path segment. */
@@ -72,9 +79,19 @@ const OPENSTREETMAP: ConnectOnlyProvider = {
   parseAccountId: parseOsmAccountId,
 }
 
+const GITHUB: ConnectOnlyProvider = {
+  id: GITHUB_PROVIDER_ID,
+  name: 'GitHub',
+  noticeParam: 'github',
+  connectDuringSignIn: true,
+  origin: () => GITHUB_ORIGIN,
+  parseAccountId: parseGithubAccountId,
+}
+
 /** Every connect-only provider ePDS knows, in the order the page offers them. */
 export const CONNECT_ONLY_PROVIDERS: readonly ConnectOnlyProvider[] = [
   OPENSTREETMAP,
+  GITHUB,
 ]
 
 /** The connect-only provider with this id, or null for anything else. */
