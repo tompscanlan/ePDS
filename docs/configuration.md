@@ -201,12 +201,17 @@ card when both `PDS_TERMS_OF_SERVICE_URL` and `PDS_PRIVACY_POLICY_URL`
 
 ### Social providers (optional)
 
-Two social providers are available: Google and OpenStreetMap. For each,
-both ID and SECRET must be set to enable it. A provider's button appears on
+Three social providers are available: Google, OpenStreetMap and GitHub.
+For each, both ID and SECRET must be set to enable it (setting only one
+leaves it off; for GitHub the log says so). A provider's button appears on
 the login page only for OAuth clients that also list it in their client
-metadata (`"epds_social_providers": ["google", "openstreetmap"]`), so
-enabling a provider does not change the login page of clients that did not
-ask for it.
+metadata (`"epds_social_providers": ["google", "openstreetmap", "github"]`),
+so enabling a provider does not change the login page of clients that did
+not ask for it.
+
+Google can create an account. OpenStreetMap and GitHub are
+**connect-only**: they never create an account and are never matched to
+one by email. See [Which social sign-ins are trusted](#which-social-sign-ins-are-trusted).
 
 | Variable               | Description                                                                                                                                     |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -215,6 +220,8 @@ ask for it.
 | `OSM_CLIENT_ID`        | OpenStreetMap OAuth 2 application client ID                                                                                                     |
 | `OSM_CLIENT_SECRET`    | OpenStreetMap OAuth 2 application client secret                                                                                                 |
 | `OSM_ISSUER`           | OpenStreetMap OIDC issuer, an `https` origin (default `https://www.openstreetmap.org`; dev server: `https://master.apis.dev.openstreetmap.org`) |
+| `GITHUB_CLIENT_ID`     | GitHub OAuth App client ID — [GitHub developer settings](https://github.com/settings/developers)                                                |
+| `GITHUB_CLIENT_SECRET` | GitHub OAuth App client secret                                                                                                                  |
 
 #### Redirect URIs
 
@@ -226,6 +233,7 @@ hostname, e.g. one for each environment):
 | ------------- | --------------------------------------------------------- |
 | Google        | `https://<AUTH_HOSTNAME>/api/auth/callback/google`        |
 | OpenStreetMap | `https://<AUTH_HOSTNAME>/api/auth/callback/openstreetmap` |
+| GitHub        | `https://<AUTH_HOSTNAME>/api/auth/callback/github`        |
 
 #### Google setup
 
@@ -252,6 +260,28 @@ hostname, e.g. one for each environment):
 3. Set `OSM_CLIENT_ID` and `OSM_CLIENT_SECRET` (and `OSM_ISSUER` for a
    non-production instance) on the auth service and restart it.
 
+#### GitHub setup
+
+1. In GitHub, open **Settings → Developer settings → OAuth Apps → New OAuth
+   App**. Use an **OAuth App**, not a GitHub App: ePDS uses GitHub's
+   classic OAuth endpoints.
+2. Set **Authorization callback URL** to the GitHub redirect URI above.
+   The homepage URL can be your auth service or the app's address. Use a
+   separate OAuth App for each environment (staging and production).
+3. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` on the auth service
+   and restart it. ePDS asks GitHub for **no scopes**, so the consent
+   screen offers public data only: it never requests `user:email` or
+   `read:user`, and never uses or stores an email address from GitHub.
+4. Client apps opt in with `"github"` in `epds_social_providers`.
+
+Token storage: better-auth writes the access token GitHub returns onto the
+account row, when GitHub is connected and at every later GitHub sign-in,
+and has no option to skip that (only `account.encryptOAuthTokens`, which
+ePDS leaves off, in plain text like Google's). ePDS never uses the token.
+Because ePDS asks for no scopes it can read GitHub's public data only.
+Dropping it would need a database hook that rewrites better-auth's own
+rows, so it is not done; decide whether you want that before production.
+
 #### Which social sign-ins are trusted
 
 The email address is the only link between a social sign-in and a PDS
@@ -277,6 +307,38 @@ control of the address:
   `OSM_ISSUER` means users connect again. An OpenStreetMap identity that is not
   connected yet returns to the login page with a message saying so. See
   [design/openstreetmap-login.md](design/openstreetmap-login.md).
+
+- **GitHub:** connect-only, like OpenStreetMap, and for a stronger reason.
+  The "verified" flag on a GitHub address can be stale (an address
+  confirmed years ago may belong to someone else now), and ePDS keys every
+  PDS account by an address someone has just proved with a code. Matching a
+  GitHub login to an account by the email GitHub reports could let a
+  stranger into a member's account, so ePDS never does: whatever email
+  GitHub reports is ignored (it is replaced with a random placeholder that
+  can match no one, and is never requested). A GitHub identity is matched
+  only by GitHub's own numeric user id, which survives a change of username.
+
+  The identity is connected in one of two ways, both after an email code:
+  - **During sign-in.** A first "Sign in with GitHub" that finds no
+    connected account creates nothing and returns to the login page: "This
+    GitHub account isn't connected yet. Enter your email and we'll send you
+    a code." After the code (for an existing account, or a new one through
+    the usual handle step), the browser goes to GitHub a second time, which
+    GitHub usually answers without a prompt, and that GitHub identity is
+    connected to the account just signed in to. The person finishes signed
+    in to the app they came from. The pending connect is held on the
+    browser's sign-in flow on the server, lapses with that flow, runs once,
+    and is dropped if the account already has a GitHub connected. If the
+    second trip fails or is cancelled, the person is signed in without GitHub
+    connected and can connect it in Account Settings.
+  - **In Account Settings → GitHub**, after signing in by code.
+
+  Only the second trip's result is connected: nothing about the identity
+  seen on the first trip is kept, so a flow started by someone else cannot
+  connect their GitHub to your account. The identity that is connected is
+  the one the finishing browser proves at GitHub, linked to the user of
+  that browser's own session (better-auth ties the link to the session that
+  started it and to the browser's OAuth state cookie).
 
 An unverified address never creates a user, a PDS account, or a session
 ePDS honours: the user is returned to the login page with a message asking

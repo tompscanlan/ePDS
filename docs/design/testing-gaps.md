@@ -153,7 +153,22 @@ this area's main gap: `login-page.ts`, `consent.ts`, `recovery.ts`, `account-log
   the production instance after a real email-code sign-in.
 - `account-settings-osm-router.test.ts` mounts the account settings router
   on an ephemeral Express server with better-auth's API mocked, covering
-  the OpenStreetMap section and its connect / disconnect routes.
+  the OpenStreetMap section and its connect / disconnect routes;
+  `account-settings-github-router.test.ts` does the same for GitHub and
+  for a path naming a provider that is not a configured connect-only one.
+- `better-auth-github-sign-in.test.ts` is the GitHub counterpart of the
+  OpenStreetMap test, with GitHub's token and profile endpoints stubbed
+  (`__helpers__/github-sign-in.ts`). It pins that an unconnected GitHub
+  login creates no user and no session, that a GitHub email equal to a
+  member's neither signs in nor links, that the account is keyed by the
+  numeric GitHub id, and that a second user cannot take a linked GitHub id.
+- `connect-during-sign-in.test.ts` runs the connect-during-sign-in flow on
+  `createBetterAuth()` with a real `EpdsDb`, the real `/auth/complete` router
+  and a cookie jar per browser: the unconnected click, the email code, the
+  second GitHub trip and the later one-click sign-in, plus the pending
+  connect's binding to the browser's flow, its expiry, the drop and failure
+  cases, and a victim finishing an attacker's flow. `connect-intent.test.ts`
+  covers the same module with better-auth stubbed.
 - `createBetterAuth()` can also be driven through `toNodeHandler` on an
   ephemeral Express server against a temp SQLite file migrated with
   `runBetterAuthMigrations()`, with a fake `EmailSender` and a mocked

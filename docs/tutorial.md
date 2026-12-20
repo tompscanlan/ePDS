@@ -439,9 +439,9 @@ The login page then renders a "Sign in with Google" button below the
 email form, after an "or" divider (and after "Sign in with Atmosphere"
 when your client also offers it). The button appears only when both the
 operator configured Google and your client lists it, so enabling Google
-for one app does not change other apps' login pages. `"google"` and
-`"openstreetmap"` (below) are the accepted values; other values are
-ignored, and if the field is unset no social button is rendered.
+for one app does not change other apps' login pages. `"google"`,
+`"openstreetmap"` and `"github"` (below) are the accepted values; other
+values are ignored, and if the field is unset no social button is rendered.
 
 To put a "Sign in with Google" button on your own page instead, start the
 OAuth flow as usual and add `epds_social_provider=google` to the
@@ -470,6 +470,24 @@ OpenStreetMap never creates an account: it signs in to an account whose
 owner connected their OpenStreetMap identity in Account Settings after
 signing in once with an email code. An unconnected identity returns to
 the login page with a message explaining that.
+
+#### Optional: offer GitHub sign-in
+
+If the operator has configured GitHub, list it the same way
+(`"epds_social_providers": ["github"]`, alone or with the others). The
+button reads "Sign in with GitHub", and `epds_social_provider=github` on
+`/oauth/authorize` starts it from your own page, as above (it takes no
+`login_hint`).
+
+GitHub never creates an account and is never matched to one by the email
+GitHub reports. The first time someone uses it, the login page tells them
+the GitHub account isn't connected yet and asks for their email; after the
+emailed code, ePDS connects that GitHub account to their account in the
+same visit and they finish signed in to your app. From then on one click
+signs them in. Your app sees nothing different: the result is the same
+account, with the same DID, that the email code gives. A person who gives
+up at the email step simply has no account created. Accounts made this
+way have the email they proved with the code, never one from GitHub.
 
 #### Optional: custom CSS and favicon for ePDS pages (trusted clients)
 
