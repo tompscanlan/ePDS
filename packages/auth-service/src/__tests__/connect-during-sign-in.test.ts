@@ -80,9 +80,19 @@ const emailSender = {
 /** One person's browser: a cookie jar, as far as these routes can tell. */
 class Browser {
   private jar = new Map<string, string>()
+  /** Cookies sent a second time, as `name=value` (a doubled cookie). */
+  private doubled: string[] = []
 
   get cookie(): string {
-    return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ')
+    return [
+      ...[...this.jar].map(([k, v]) => `${k}=${v}`),
+      ...this.doubled,
+    ].join('; ')
+  }
+
+  /** From now on send `name` a second time, with another value. */
+  double(name: string, value: string): void {
+    this.doubled.push(`${name}=${value}`)
   }
 
   set(name: string, value: string): void {
@@ -640,6 +650,52 @@ describe('the pending connect belongs to the browser’s flow', () => {
       '/auth/complete',
     )
     expect(link).not.toHaveBeenCalled()
+  })
+})
+
+describe('a doubled flow cookie', () => {
+  // better-auth reads the last of two cookies of one name, cookie-parser (and
+  // so /auth/complete) the first: acting on either could note a connect on
+  // one flow and finish another.
+  function doubledBrowser() {
+    const browser = openAuthorize('flow-1')
+    openAuthorize('flow-2', 'urn:ietf:params:oauth:request_uri:2')
+    browser.double(FLOW_COOKIE, 'flow-2')
+    return browser
+  }
+
+  it('notes no refused GitHub account on either flow', async () => {
+    const browser = doubledBrowser()
+    expect(await clickGithub(browser, ALICE_GH)).toContain(
+      'error=signup_disabled',
+    )
+    expect(db.getAuthFlow('flow-1')?.connect).toBeNull()
+    expect(db.getAuthFlow('flow-2')?.connect).toBeNull()
+  })
+
+  it('notes no code session on either flow', async () => {
+    const browser = doubledBrowser()
+    await signInWithCode(browser, 'alice@example.com')
+    expect(db.getAuthFlow('flow-1')?.codeSession).toBeNull()
+    expect(db.getAuthFlow('flow-2')?.codeSession).toBeNull()
+  })
+
+  it('links no connect-only account on a request that carries two', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    const browser = openAuthorize('flow-1')
+    openAuthorize('flow-2', 'urn:ietf:params:oauth:request_uri:2')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    const hop = await connectYes(browser)
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('in-flight')
+
+    // The provider's answer arrives with a second flow cookie added: even
+    // the account that was shown is not linked, and nothing is changed.
+    browser.double(FLOW_COOKIE, 'flow-2')
+    const returned = await followToGithub(browser, hop.location, ALICE_GH)
+    expect(returned).toContain('error=')
+    expect(await githubAccountsOf('alice@example.com')).toEqual([])
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('in-flight')
   })
 })
 

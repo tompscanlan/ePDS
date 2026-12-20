@@ -25,7 +25,11 @@ import type { GenericOAuthConfig } from 'better-auth/plugins'
 import type { GithubOptions, GoogleOptions } from 'better-auth/social-providers'
 import Database from 'better-sqlite3'
 import type { EmailSender } from './email/sender.js'
-import { flowEmailPlugin } from './lib/flow-email-plugin.js'
+import {
+  flowCookieValues,
+  flowEmailPlugin,
+  readFlowCookie,
+} from './lib/flow-email-plugin.js'
 import { getDidByEmail } from './lib/get-did-by-email.js'
 import { mapGoogleProfileToUser } from './lib/google-email-verified.js'
 import { recordRefusedSignIn } from './lib/connect-intent.js'
@@ -161,8 +165,6 @@ export function isOtpVerifyPath(path: string): boolean {
   return OTP_VERIFY_PATHS.has(path)
 }
 
-const AUTH_FLOW_COOKIE = 'epds_auth_flow'
-
 /** The social providers passed to better-auth, keyed by provider id. */
 export interface SocialProvidersConfig {
   google?: GoogleOptions
@@ -263,7 +265,21 @@ export const databaseHooks = {
 
 /** The part of better-auth's endpoint context the account hooks read. */
 interface HookContext {
-  getCookie: (name: string) => string | null | undefined
+  headers?: Headers | null
+}
+
+/**
+ * The auth flow of the request's browser: the `epds_auth_flow` cookie, read
+ * the way /auth/complete reads it, or null when it is absent or sent twice.
+ * better-auth's own `getCookie` takes the last of two and cookie-parser the
+ * first, so a request with two flow cookies could be noted on one flow and
+ * completed on another: act on neither.
+ */
+export function flowIdOf(
+  ctx: { headers?: Headers | null } | null | undefined,
+): string | null {
+  const header = ctx?.headers?.get('cookie')
+  return header ? readFlowCookie(header) : null
 }
 
 /**
@@ -320,7 +336,24 @@ export function refuseOtherConnectIdentity(
   account: { providerId?: unknown; accountId?: unknown },
   ctx: HookContext | null | undefined,
 ): Promise<false | undefined> {
-  const flowId = ctx?.getCookie(AUTH_FLOW_COOKIE)
+  // Two flow cookies leave it unclear which flow /auth/complete will finish.
+  // The note on neither can be trusted to check against, so a connect-only
+  // provider is not linked at all on such a request (a link from account
+  // settings in a browser with a doubled cookie fails, and works once the
+  // extra cookie is gone).
+  const header = ctx?.headers?.get('cookie')
+  if (
+    header &&
+    connectOnlyProvider(account.providerId) &&
+    flowCookieValues(header).length > 1
+  ) {
+    logger.warn(
+      { provider: account.providerId },
+      'Refusing to connect: the request carries more than one auth flow cookie',
+    )
+    return Promise.resolve(false)
+  }
+  const flowId = flowIdOf(ctx)
   const connect = flowId ? db.getAuthFlow(flowId)?.connect : undefined
   if (
     !flowId ||
@@ -583,7 +616,7 @@ export function createBetterAuth(
         // which session it made, so that /auth/complete can tell it from a
         // session that was already in the browser (lib/connect-intent.ts).
         if (ctx.path === '/sign-in/email-otp') {
-          recordCodeSession(db, ctx.getCookie(AUTH_FLOW_COOKIE), ctx.context)
+          recordCodeSession(db, flowIdOf(ctx), ctx.context)
         }
         // A connect-only provider's callback that found no connected
         // account: note on this browser's auth flow that it is waiting to be
@@ -591,7 +624,7 @@ export function createBetterAuth(
         if (ctx.path === '/callback/:id') {
           recordRefusedSignIn({
             db,
-            flowId: ctx.getCookie(AUTH_FLOW_COOKIE),
+            flowId: flowIdOf(ctx),
             providerId: ctx.params?.id,
             returned: ctx.context.returned,
             configured: configuredConnectOnlyProviders(),
@@ -668,7 +701,7 @@ export function createBetterAuth(
           // Try to resolve client_id from the active auth_flow via cookie
           let clientId: string | undefined
           try {
-            const flowId = ctx?.getCookie(AUTH_FLOW_COOKIE) ?? null
+            const flowId = flowIdOf(ctx)
             if (flowId) {
               const flow = db.getAuthFlow(flowId)
               if (flow?.clientId) {

@@ -137,8 +137,14 @@ async function readSmallJsonObject(
  * hook has to act on the same flow `/auth/complete` will, so refuse to pick
  * one. Flow ids are hex, so no URL-decoding is needed.
  */
-function readFlowCookie(cookieHeader: string): string | null {
-  const values = cookieHeader.split(';').flatMap((pair) => {
+export function readFlowCookie(cookieHeader: string): string | null {
+  const values = flowCookieValues(cookieHeader)
+  return values.length === 1 ? values[0] : null
+}
+
+/** Every `epds_auth_flow` value in a Cookie header, in order. */
+export function flowCookieValues(cookieHeader: string): string[] {
+  return cookieHeader.split(';').flatMap((pair) => {
     const eq = pair.indexOf('=')
     // Compare the trimmed name exactly, as cookie-parser does, so a cookie
     // it would count (`epds_auth_flow =x`) is counted here too.
@@ -146,7 +152,6 @@ function readFlowCookie(cookieHeader: string): string | null {
       ? [pair.slice(eq + 1).trim()]
       : []
   })
-  return values.length === 1 ? values[0] : null
 }
 
 function readFlowEmail(
