@@ -39,13 +39,70 @@ export interface AuthFlowRow {
   email: string | null
   handleMode: HandleMode | null
   /**
-   * The social provider this sign-in is waiting to connect once the person
+   * The social account this sign-in is waiting to connect once the person
    * has proved their email by code, or null. See
-   * {@link EpdsDb.setAuthFlowConnectProvider}.
+   * {@link EpdsDb.setAuthFlowConnect}.
    */
-  connectProvider: string | null
+  connect: AuthFlowConnect | null
   createdAt: number
   expiresAt: number
+}
+
+/**
+ * Where a pending "connect this social account" stands:
+ * - `pending`: noted by the provider's callback; nothing has been asked of
+ *   the person yet;
+ * - `in-flight`: the person said yes and the browser was sent to the
+ *   provider to prove the account;
+ * - `mismatch`: the provider answered with a different account than the one
+ *   noted, and it was not connected.
+ */
+export type AuthFlowConnectState = 'pending' | 'in-flight' | 'mismatch'
+
+export interface AuthFlowConnect {
+  state: AuthFlowConnectState
+  provider: string
+  /** The provider's stable user id of the account that was refused. */
+  accountId: string
+  /** That account's display name at the provider, for showing back to the person. */
+  login: string | null
+  /** When the provider's callback noted it (ms since the epoch). */
+  at: number
+}
+
+/** An auth_flow row as selected, before the connect columns are grouped. */
+type AuthFlowRowRaw = Omit<AuthFlowRow, 'connect'> & {
+  connectProvider: string | null
+  connectAccountId: string | null
+  connectLogin: string | null
+  connectAt: number | null
+  connectState: string | null
+}
+
+function toAuthFlowRow(raw: AuthFlowRowRaw): AuthFlowRow {
+  const {
+    connectProvider,
+    connectAccountId,
+    connectLogin,
+    connectAt,
+    connectState,
+    ...row
+  } = raw
+  const known =
+    connectState === 'pending' ||
+    connectState === 'in-flight' ||
+    connectState === 'mismatch'
+  const connect: AuthFlowConnect | null =
+    connectProvider && connectAccountId && connectAt != null && known
+      ? {
+          state: connectState,
+          provider: connectProvider,
+          accountId: connectAccountId,
+          login: connectLogin,
+          at: connectAt,
+        }
+      : null
+  return { ...row, connect }
 }
 
 export class EpdsDb {
@@ -208,6 +265,18 @@ export class EpdsDb {
       // to the browser that holds the flow cookie and goes with the row.
       () => {
         this.db.exec(`ALTER TABLE auth_flow ADD COLUMN connect_provider TEXT;`)
+      },
+
+      // v12: What the pending connect names and how far it has got: which
+      // account at the provider (id, and its login to show back), when it
+      // was noted (it lapses after a few minutes), and its state.
+      () => {
+        this.db.exec(`
+          ALTER TABLE auth_flow ADD COLUMN connect_account_id TEXT;
+          ALTER TABLE auth_flow ADD COLUMN connect_login TEXT;
+          ALTER TABLE auth_flow ADD COLUMN connect_at INTEGER;
+          ALTER TABLE auth_flow ADD COLUMN connect_state TEXT;
+        `)
       },
     ]
 
@@ -484,73 +553,115 @@ export class EpdsDb {
   }
 
   /**
-   * Record that this flow's sign-in is waiting to connect `provider` once
-   * the person has proved their email by code (the connect-only provider's
-   * identity was not connected to any account when they came back from it).
-   * Replaces an earlier one. Returns false, writing nothing, for an unknown
-   * or expired flow.
+   * Record that this flow's sign-in is waiting to connect a social account
+   * once the person has proved their email by code: the connect-only
+   * provider's identity (`accountId`, and its `login` to show back) was not
+   * connected to any account when they came back from it. Replaces an
+   * earlier one, and restarts its clock. Returns false, writing nothing, for
+   * an unknown or expired flow.
    *
-   * The intent names a provider only. It carries no identity from the
-   * provider: the identity that gets connected is the one the person proves
-   * at the provider in a new round trip after the code (see
-   * lib/connect-intent.ts). It lives on the flow row, so it expires with the
-   * flow and is deleted with it.
+   * It lives on the flow row, so it is bound to the browser that holds the
+   * flow cookie, and it expires and is deleted with the flow. Nothing here
+   * is a credential: the identity that gets connected is the one the person
+   * proves at the provider in a new round trip, and only if it is this one
+   * (see lib/connect-intent.ts).
    */
-  setAuthFlowConnectProvider(flowId: string, provider: string): boolean {
+  setAuthFlowConnect(
+    flowId: string,
+    connect: { provider: string; accountId: string; login: string | null },
+  ): boolean {
+    const now = Date.now()
     return (
       this.db
         .prepare(
-          `UPDATE auth_flow SET connect_provider = ? WHERE flow_id = ? AND expires_at > ?`,
+          `UPDATE auth_flow SET connect_provider = ?, connect_account_id = ?, connect_login = ?,
+           connect_at = ?, connect_state = 'pending' WHERE flow_id = ? AND expires_at > ?`,
         )
-        .run(provider, flowId, Date.now()).changes === 1
+        .run(
+          connect.provider,
+          connect.accountId,
+          connect.login,
+          now,
+          flowId,
+          now,
+        ).changes === 1
     )
   }
 
   /**
-   * Take the pending connect off the flow: the provider it named, for
-   * exactly one caller, which then owns it; null when none is pending (or
-   * the flow is unknown or expired). Clearing it before acting on it means
-   * a failure cannot loop, and two requests at once cannot both act.
+   * Take a `pending` connect that is at most `maxAgeMs` old and mark it
+   * `in-flight`: returns it, for exactly one caller, which then owns it;
+   * null when none is pending, it has lapsed, or the flow is unknown or
+   * expired. Marking it before acting on it means a failure cannot loop, and
+   * two requests at once cannot both act.
    */
-  claimAuthFlowConnectProvider(flowId: string): string | null {
-    return this.db.transaction((): string | null => {
-      const row = this.db
-        .prepare(
-          `SELECT connect_provider as provider FROM auth_flow WHERE flow_id = ? AND expires_at > ?`,
-        )
-        .get(flowId, Date.now()) as { provider: string | null } | undefined
-      if (!row?.provider) return null
+  beginAuthFlowConnect(
+    flowId: string,
+    maxAgeMs: number,
+  ): AuthFlowConnect | null {
+    const now = Date.now()
+    const changed =
       this.db
         .prepare(
-          `UPDATE auth_flow SET connect_provider = NULL WHERE flow_id = ?`,
+          `UPDATE auth_flow SET connect_state = 'in-flight'
+           WHERE flow_id = ? AND expires_at > ? AND connect_state = 'pending' AND connect_at > ?`,
         )
-        .run(flowId)
-      return row.provider
-    })()
+        .run(flowId, now, now - maxAgeMs).changes === 1
+    return changed ? (this.getAuthFlow(flowId)?.connect ?? null) : null
+  }
+
+  /**
+   * Mark an `in-flight` connect `mismatch`: the provider answered with an
+   * account other than the one noted. Returns whether one was in flight.
+   */
+  markAuthFlowConnectMismatch(flowId: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `UPDATE auth_flow SET connect_state = 'mismatch' WHERE flow_id = ? AND connect_state = 'in-flight'`,
+        )
+        .run(flowId).changes === 1
+    )
+  }
+
+  /** Remove the pending connect from the flow, whatever its state. */
+  clearAuthFlowConnect(flowId: string): void {
+    this.db
+      .prepare(
+        `UPDATE auth_flow SET connect_provider = NULL, connect_account_id = NULL, connect_login = NULL,
+         connect_at = NULL, connect_state = NULL WHERE flow_id = ?`,
+      )
+      .run(flowId)
   }
 
   getAuthFlow(flowId: string): AuthFlowRow | undefined {
-    return this.db
+    const row = this.db
       .prepare(
         `SELECT flow_id as flowId, request_uri as requestUri, client_id as clientId,
        email, handle_mode as handleMode, connect_provider as connectProvider,
+       connect_account_id as connectAccountId, connect_login as connectLogin,
+       connect_at as connectAt, connect_state as connectState,
        created_at as createdAt, expires_at as expiresAt
        FROM auth_flow WHERE flow_id = ? AND expires_at > ?`,
       )
-      .get(flowId, Date.now()) as AuthFlowRow | undefined
+      .get(flowId, Date.now()) as AuthFlowRowRaw | undefined
+    return row ? toAuthFlowRow(row) : undefined
   }
 
   /** Look up a non-expired auth_flow by request_uri (for idempotency on duplicate GETs). */
   getAuthFlowByRequestUri(requestUri: string): AuthFlowRow | undefined {
-    return this.db
+    const row = this.db
       .prepare(
         `SELECT flow_id as flowId, request_uri as requestUri, client_id as clientId,
        email, handle_mode as handleMode, connect_provider as connectProvider,
+       connect_account_id as connectAccountId, connect_login as connectLogin,
+       connect_at as connectAt, connect_state as connectState,
        created_at as createdAt, expires_at as expiresAt
        FROM auth_flow WHERE request_uri = ? AND expires_at > ?
        ORDER BY created_at DESC LIMIT 1`,
       )
-      .get(requestUri, Date.now()) as AuthFlowRow | undefined
+      .get(requestUri, Date.now()) as AuthFlowRowRaw | undefined
+    return row ? toAuthFlowRow(row) : undefined
   }
 
   deleteAuthFlow(flowId: string): void {

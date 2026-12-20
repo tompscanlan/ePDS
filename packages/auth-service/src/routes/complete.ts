@@ -15,14 +15,16 @@
  *       the social buttons' errorCallbackURL) → back to the login page for
  *       this flow with a fixed message (lib/social-sign-in-error.ts)
  *   3. Get better-auth session → extract verified email
- *   3a. A social sign-in that the provider's callback refused for lack of a
- *       connected account left a pending connect on the flow (see
- *       lib/connect-intent.ts); now that a session exists, take it off the
- *       flow and send the browser back to the provider to prove the identity
- *       it should connect. The return lands here again.
- *   3b. Session email not verified (a social sign-in whose provider did not
+ *   3a. Session email not verified (a social sign-in whose provider did not
  *       vouch for it) → back to the login page; it neither creates an
  *       account nor signs into the one that owns the address
+ *   3b. A social sign-in that the provider's callback refused for lack of a
+ *       connected account left a pending connect on the flow (see
+ *       lib/connect-intent.ts). It is never acted on silently: the person is
+ *       asked "Connect GitHub account <login> to <email>?" (a page that posts
+ *       to POST /auth/complete/connect). Connect sends the browser back to
+ *       the provider to prove the account; Skip drops it. The return lands
+ *       here again.
  *   4. Check if this is a new user (no PDS account for email)
  *   5a. New user, handle_mode='random' → HMAC-signed redirect to pds-core (random handle generated server-side)
  *   5b. New user, handle_mode=null|'picker'|'picker-with-random' → redirect to /auth/choose-handle
@@ -47,8 +49,15 @@ import { configuredConnectOnlyProviders } from '../better-auth.js'
 import {
   CONNECT_FAILED,
   CONNECT_RETURN_PARAM,
-  startPendingConnect,
+  hasProviderAccount,
+  offerableConnect,
+  startConfirmedConnect,
 } from '../lib/connect-intent.js'
+import {
+  CONNECT_CONFIRM_PATH,
+  renderConnectConfirmPage,
+  renderConnectNoticePage,
+} from '../lib/connect-pages.js'
 import { getDidByEmail } from '../lib/get-did-by-email.js'
 import { pingParRequest } from '../lib/ping-par-request.js'
 import { requireInternalEnv } from '../lib/require-internal-env.js'
@@ -240,6 +249,68 @@ export function createCompleteRouter(
     res.redirect(303, url)
   }
 
+  /**
+   * The better-auth session of this request, if it has a verified email.
+   * Otherwise answers the request (back to authorize, the login page, or a
+   * clean exit) and resolves to null.
+   */
+  async function requireVerifiedSession(
+    req: Request,
+    res: Response,
+    flow: { requestUri: string; clientId: string | null },
+    flowId: string,
+  ): Promise<{ sessionEmail: string } | null> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- better-auth session type not exported
+    let session: any
+    try {
+      session = await auth.api.getSession({
+        headers: fromNodeHeaders(req.headers),
+      })
+    } catch (err) {
+      logger.error({ err }, 'Failed to get better-auth session')
+      // Internal failure rather than a user-paced timeout — server_error
+      // per RFC 6749 §4.1.2.1. Flow has a clientId so the user gets
+      // bounced cleanly back to the OAuth client.
+      await exitWithServerError(res, flow.clientId)
+      return null
+    }
+
+    if (!session?.user?.email) {
+      logger.warn(
+        { flowId },
+        'No authenticated session found on /auth/complete',
+      )
+      // Redirect back to auth flow with error — user needs to authenticate
+      const authUrl =
+        `/oauth/authorize?request_uri=${encodeURIComponent(flow.requestUri)}` +
+        (flow.clientId ? `&client_id=${encodeURIComponent(flow.clientId)}` : '')
+      res.redirect(303, authUrl)
+      return null
+    }
+
+    const sessionEmail = session.user.email.toLowerCase()
+
+    // Whether this sign-in proved control of the address the user
+    // actually authenticated with. better-auth sets emailVerified when
+    // the emailed one-time code is verified, so it is the authoritative
+    // answer for `sessionEmail`.
+    //
+    // The email is the only key from a sign-in to a PDS account, so an
+    // address nobody proved control of must not create an account or
+    // sign into the one that has it. Email OTP sessions are always
+    // verified, and better-auth.ts refuses to create unverified users;
+    // this keeps the route safe on its own if either ever changes.
+    if (!hasVerifiedEmail(session.user)) {
+      logger.warn(
+        { email: sessionEmail, flowId },
+        'Refusing /auth/complete: session email is not verified',
+      )
+      res.redirect(303, loginPageUrlWithError(flow, 'email_unverified'))
+      return null
+    }
+    return { sessionEmail }
+  }
+
   router.get('/auth/complete', async (req: Request, res: Response) => {
     // Step 1: Get flow_id from cookie
     const flowId = asRequestString(req.cookies[AUTH_FLOW_COOKIE])
@@ -268,10 +339,26 @@ export function createCompleteRouter(
     // sign them in as usual, without the connection.
     const connectFailed = req.query[CONNECT_RETURN_PARAM] === CONNECT_FAILED
     if (connectFailed) {
+      const mismatch = flow.connect?.state === 'mismatch'
       logger.info(
-        { flowId, error: req.query.error },
+        { flowId, error: req.query.error, mismatch },
         'Connect did not complete: signing in without it',
       )
+      if (mismatch) {
+        // The provider answered with another account than the one shown:
+        // it was not connected. Say so before carrying on.
+        ctx.db.clearAuthFlowConnect(flowId)
+        res.set('Cache-Control', 'no-store')
+        res.type('html').send(
+          renderConnectNoticePage({
+            title: 'Not connected',
+            message:
+              'That is not the account we asked about, so it was not connected. You can connect an account later in account settings.',
+            continueHref: '/auth/complete',
+          }),
+        )
+        return
+      }
     }
 
     // Step 2b: a social sign-in that was cancelled or refused comes back
@@ -291,73 +378,49 @@ export function createCompleteRouter(
       return
     }
 
-    // Step 3: Get better-auth session to extract verified email
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- better-auth session type not exported
-    let session: any
-    try {
-      session = await auth.api.getSession({
-        headers: fromNodeHeaders(req.headers),
-      })
-    } catch (err) {
-      logger.error({ err }, 'Failed to get better-auth session')
-      // Internal failure rather than a user-paced timeout — server_error
-      // per RFC 6749 §4.1.2.1. Flow has a clientId so the user gets
-      // bounced cleanly back to the OAuth client.
-      await exitWithServerError(res, flow.clientId)
-      return
-    }
+    // Step 3: the better-auth session, with its verified email.
+    const found = await requireVerifiedSession(req, res, flow, flowId)
+    if (!found) return
+    const { sessionEmail } = found
 
-    if (!session?.user?.email) {
-      logger.warn(
-        { flowId },
-        'No authenticated session found on /auth/complete',
-      )
-      // Redirect back to auth flow with error — user needs to authenticate
-      const authUrl =
-        `/oauth/authorize?request_uri=${encodeURIComponent(flow.requestUri)}` +
-        (flow.clientId ? `&client_id=${encodeURIComponent(flow.clientId)}` : '')
-      res.redirect(303, authUrl)
-      return
-    }
-
-    const sessionEmail = session.user.email.toLowerCase()
-
-    // Whether this sign-in proved control of the address the user
-    // actually authenticated with. better-auth sets emailVerified when
-    // the emailed one-time code is verified, so it is the authoritative
-    // answer for `sessionEmail`.
-    const sessionEmailVerified = hasVerifiedEmail(session.user)
-
-    // Step 3b: the email is the only key from a sign-in to a PDS account,
-    // so an address nobody proved control of must not create an account or
-    // sign into the one that has it. Email OTP sessions are always
-    // verified, and better-auth.ts refuses to create unverified users;
-    // this keeps the route safe on its own if either ever changes.
-    if (!sessionEmailVerified) {
-      logger.warn(
-        { email: sessionEmail, flowId },
-        'Refusing /auth/complete: session email is not verified',
-      )
-      res.redirect(303, loginPageUrlWithError(flow, 'email_unverified'))
-      return
-    }
-
-    // Step 3a: a pending connect on this flow. It only exists after a
+    // Step 3b: a pending connect on this flow. It only exists after a
     // provider callback in this browser was refused for lack of a connected
-    // account, and it is taken off the flow before anything is started.
-    if (flow.connectProvider) {
-      const connect = await startPendingConnect({
-        auth,
-        db: ctx.db,
-        flowId,
-        headers: fromNodeHeaders(req.headers),
-        configured: configuredConnectOnlyProviders(),
-      })
-      if (connect) {
-        res.append('Set-Cookie', connect.cookies)
-        res.redirect(303, connect.url)
+    // account. It is never acted on silently: the person is asked first, and
+    // what they answer goes to POST /auth/complete/connect.
+    if (flow.connect) {
+      const offer = offerableConnect(
+        flow.connect,
+        configuredConnectOnlyProviders(),
+      )
+      // An account that already has this provider connected has nothing to
+      // add (and one that cannot be told is not asked either).
+      if (
+        offer &&
+        (await hasProviderAccount(
+          auth,
+          fromNodeHeaders(req.headers),
+          offer.provider.id,
+        )) === false
+      ) {
+        res.set('Cache-Control', 'no-store')
+        res.type('html').send(
+          renderConnectConfirmPage({
+            providerName: offer.provider.name,
+            login: offer.connect.login,
+            email: sessionEmail,
+            csrfToken: (res.locals.csrfToken as string | undefined) ?? '',
+          }),
+        )
         return
       }
+      // Anything else (the return from the provider with no error, which
+      // means the account was connected; a note that lapsed; a provider that
+      // is not available any more) has done its work.
+      logger.info(
+        { flowId, provider: flow.connect.provider, state: flow.connect.state },
+        'Clearing the pending connect',
+      )
+      ctx.db.clearAuthFlowConnect(flowId)
     }
 
     // Step 4: Check whether this is a new user (no PDS account for email).
@@ -369,7 +432,7 @@ export function createCompleteRouter(
       internalSecret,
     )
 
-    // The session's own address is verified (Step 3b). Recovery rebinds
+    // The session's own address is verified (Step 3a). Recovery rebinds
     // `email` from the proved backup address to the account's primary.
     // The user proved control of the backup, not the primary, so
     // recovering access is not evidence about the address being signed
@@ -429,6 +492,44 @@ export function createCompleteRouter(
       'Bridge: redirecting to epds-callback',
     )
     res.redirect(303, redirectUrl)
+  })
+
+  /**
+   * The answer to "Connect GitHub account <login> to <email>?". Connect marks
+   * the pending connect in flight and sends the browser to the provider to
+   * prove the account; Skip drops it. Either way a missing, lapsed or
+   * already-used connect just carries on signing in. CSRF is checked by the
+   * app-wide middleware before this runs.
+   */
+  router.post(CONNECT_CONFIRM_PATH, async (req: Request, res: Response) => {
+    const flowId = asRequestString(req.cookies[AUTH_FLOW_COOKIE])
+    const flow = flowId ? ctx.db.getAuthFlow(flowId) : undefined
+    if (!flowId || !flow) {
+      logger.warn('No live auth flow on the connect answer')
+      await exitWithSignInTimeout(res)
+      return
+    }
+    const found = await requireVerifiedSession(req, res, flow, flowId)
+    if (!found) return
+
+    if ((req.body as { choice?: unknown } | undefined)?.choice === 'connect') {
+      const connect = await startConfirmedConnect({
+        auth,
+        db: ctx.db,
+        flowId,
+        headers: fromNodeHeaders(req.headers),
+        configured: configuredConnectOnlyProviders(),
+      })
+      if (connect) {
+        res.append('Set-Cookie', connect.cookies)
+        res.redirect(303, connect.url)
+        return
+      }
+    } else {
+      logger.info({ flowId }, 'Connect skipped: signing in without it')
+      ctx.db.clearAuthFlowConnect(flowId)
+    }
+    res.redirect(303, '/auth/complete')
   })
 
   return router

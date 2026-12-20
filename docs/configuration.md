@@ -323,21 +323,26 @@ control of the address:
     connected account creates nothing and returns to the login page: "This
     GitHub account isn't connected yet. Enter your email and we'll send you
     a code." After the code (for an existing account, or a new one through
-    the usual handle step), the browser goes to GitHub a second time, which
-    GitHub usually answers without a prompt, and that GitHub identity is
-    connected to the account just signed in to. The person finishes signed
-    in to the app they came from. The pending connect is held on the
-    browser's sign-in flow on the server, lapses with that flow, runs once,
-    and is dropped if the account already has a GitHub connected. If the
-    second trip fails or is cancelled, the person is signed in without GitHub
-    connected and can connect it in Account Settings.
+    the usual handle step) the person is asked "Connect GitHub account
+    `<login>` to `<email>`?" and answers Connect or Skip. On Connect the
+    browser goes to GitHub a second time, which GitHub usually answers
+    without a prompt, and that GitHub identity is connected to the account
+    just signed in to. On Skip, or if the second trip fails or is
+    cancelled, the person is signed in without GitHub connected and can
+    connect it in Account Settings. The pending connect is held on the
+    browser's sign-in flow on the server: it names the GitHub account that
+    was refused (its numeric id, and its login to show back) and the time,
+    lapses after 10 minutes and with that flow, runs once, and is dropped
+    (no question asked) if the account already has a GitHub connected.
   - **In Account Settings → GitHub**, after signing in by code.
 
-  Only the second trip's result is connected: nothing about the identity
-  seen on the first trip is kept, so a flow started by someone else cannot
-  connect their GitHub to your account. The identity that is connected is
-  the one the finishing browser proves at GitHub, linked to the user of
-  that browser's own session (better-auth ties the link to the session that
+  A sign-in page left behind on a shared computer cannot connect the first
+  person's GitHub to the next person's account: nothing happens silently,
+  the question names the GitHub account, and at the second trip only the
+  account that was named is connected. If GitHub answers as another
+  account (the browser is signed in to someone else's), nothing is linked
+  and the person is told so. The identity is linked to the user of that
+  browser's own session (better-auth ties the link to the session that
   started it and to the browser's OAuth state cookie).
 
 An unverified address never creates a user, a PDS account, or a session

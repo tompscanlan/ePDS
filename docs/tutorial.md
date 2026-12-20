@@ -482,8 +482,9 @@ button reads "Sign in with GitHub", and `epds_social_provider=github` on
 GitHub never creates an account and is never matched to one by the email
 GitHub reports. The first time someone uses it, the login page tells them
 the GitHub account isn't connected yet and asks for their email; after the
-emailed code, ePDS connects that GitHub account to their account in the
-same visit and they finish signed in to your app. From then on one click
+emailed code, ePDS asks "Connect GitHub account _name_ to _email_?", and on
+Connect links that GitHub account to their account in the same visit; they
+finish signed in to your app either way. From then on one click
 signs them in. Your app sees nothing different: the result is the same
 account, with the same DID, that the email code gives. A person who gives
 up at the email step simply has no account created. Accounts made this

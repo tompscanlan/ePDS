@@ -30,6 +30,10 @@ import { getDidByEmail } from './lib/get-did-by-email.js'
 import { mapGoogleProfileToUser } from './lib/google-email-verified.js'
 import { recordRefusedSignIn } from './lib/connect-intent.js'
 import {
+  providerIdentityFor,
+  withProviderIdentityStore,
+} from './lib/provider-identity.js'
+import {
   CONNECT_ONLY_PROVIDERS,
   type ConnectOnlyProvider,
 } from './lib/connect-only-providers.js'
@@ -256,6 +260,48 @@ export const databaseHooks = {
   },
 }
 
+/** The part of better-auth's endpoint context the account hooks read. */
+interface HookContext {
+  getCookie: (name: string) => string | null | undefined
+}
+
+/**
+ * better-auth `databaseHooks.account.create.before`: while a person is
+ * connecting a GitHub account during sign-in, link only the account they
+ * were asked about.
+ *
+ * The auth flow of the browser holds a connect `in-flight` (see
+ * lib/connect-intent.ts) with the id of the account that was shown in
+ * "Connect GitHub account <login> to <email>?". The second round trip to
+ * the provider proves whichever account the browser is signed in to there,
+ * which can be another one (a shared computer, a provider that remembers
+ * somebody else). Anything but the shown account is refused: nothing is
+ * linked, and the flow is marked `mismatch` for /auth/complete to report.
+ * Linking from account settings has no connect in flight and is untouched.
+ */
+export function refuseOtherConnectIdentity(
+  db: Pick<EpdsDb, 'getAuthFlow' | 'markAuthFlowConnectMismatch'>,
+  account: { providerId?: unknown; accountId?: unknown },
+  ctx: HookContext | null | undefined,
+): Promise<false | undefined> {
+  const flowId = ctx?.getCookie(AUTH_FLOW_COOKIE)
+  const connect = flowId ? db.getAuthFlow(flowId)?.connect : undefined
+  if (
+    !flowId ||
+    connect?.state !== 'in-flight' ||
+    connect.provider !== account.providerId ||
+    connect.accountId === account.accountId
+  ) {
+    return Promise.resolve(undefined)
+  }
+  logger.warn(
+    { flowId, provider: connect.provider },
+    'Refusing to connect a different account than the one shown',
+  )
+  db.markAuthFlowConnectMismatch(flowId)
+  return Promise.resolve(false)
+}
+
 /**
  * Generic OAuth providers that were configured — exported for use by the
  * login page and account settings. createBetterAuth refills this object in
@@ -432,7 +478,7 @@ export function createBetterAuth(
 
   const betterAuthDb = new Database(dbLocation)
 
-  return betterAuth({
+  const instance = betterAuth({
     // Use AUTH_SESSION_SECRET so better-auth doesn't fall back to its
     // default secret (which throws in production).
     secret: process.env.AUTH_SESSION_SECRET,
@@ -488,6 +534,7 @@ export function createBetterAuth(
             providerId: ctx.params?.id,
             returned: ctx.context.returned,
             configured: configuredConnectOnlyProviders(),
+            identity: providerIdentityFor(ctx.params?.id),
           })
         }
         return Promise.resolve()
@@ -499,7 +546,15 @@ export function createBetterAuth(
       updateAge: sessionUpdateAge,
     },
 
-    databaseHooks,
+    databaseHooks: {
+      ...databaseHooks,
+      account: {
+        create: {
+          before: (account, ctx) =>
+            refuseOtherConnectIdentity(db, account, ctx),
+        },
+      },
+    },
 
     socialProviders,
 
@@ -590,4 +645,12 @@ export function createBetterAuth(
       }),
     ],
   })
+
+  // Every request runs with a store for the provider's profile mapper to
+  // leave the account it authenticated in, which the callback's `after` hook
+  // reads (lib/provider-identity.ts).
+  const handle = instance.handler
+  instance.handler = (request) =>
+    withProviderIdentityStore(() => handle(request))
+  return instance
 }

@@ -352,7 +352,9 @@ describe('Migration: v9 is a no-op (client_logins preserved)', () => {
   })
 })
 
-describe('auth_flow pending connect (v11)', () => {
+describe('auth_flow pending connect (v11, v12)', () => {
+  const GITHUB = { provider: 'github', accountId: '583231', login: 'alice-gh' }
+
   function createFlow(flowId: string, expiresAt = Date.now() + 600_000): void {
     db.createAuthFlow({
       flowId,
@@ -362,57 +364,92 @@ describe('auth_flow pending connect (v11)', () => {
     })
   }
 
-  it('starts with none, and shows the provider on the flow row once set', () => {
+  it('starts with none, and shows the account on the flow row once set', () => {
     createFlow('c-set')
-    expect(db.getAuthFlow('c-set')?.connectProvider).toBeNull()
+    expect(db.getAuthFlow('c-set')?.connect).toBeNull()
 
-    expect(db.setAuthFlowConnectProvider('c-set', 'github')).toBe(true)
-    expect(db.getAuthFlow('c-set')?.connectProvider).toBe('github')
+    const before = Date.now()
+    expect(db.setAuthFlowConnect('c-set', GITHUB)).toBe(true)
+    const connect = db.getAuthFlow('c-set')?.connect
+    expect(connect).toMatchObject({ ...GITHUB, state: 'pending' })
+    expect(connect?.at).toBeGreaterThanOrEqual(before)
     expect(
       db.getAuthFlowByRequestUri('urn:ietf:params:oauth:request_uri:c-set')
-        ?.connectProvider,
-    ).toBe('github')
+        ?.connect?.login,
+    ).toBe('alice-gh')
   })
 
   it('writes nothing for an unknown or expired flow', () => {
     createFlow('c-expired', Date.now() - 1000)
-    expect(db.setAuthFlowConnectProvider('nobody', 'github')).toBe(false)
-    expect(db.setAuthFlowConnectProvider('c-expired', 'github')).toBe(false)
-    expect(db.claimAuthFlowConnectProvider('c-expired')).toBeNull()
+    expect(db.setAuthFlowConnect('nobody', GITHUB)).toBe(false)
+    expect(db.setAuthFlowConnect('c-expired', GITHUB)).toBe(false)
+    expect(db.beginAuthFlowConnect('c-expired', 60_000)).toBeNull()
   })
 
-  it('is claimed once: the first claim gets the provider, later ones nothing', () => {
-    createFlow('c-claim')
-    expect(db.claimAuthFlowConnectProvider('c-claim')).toBeNull()
+  it('is begun once: the first caller gets it, later ones nothing', () => {
+    createFlow('c-begin')
+    expect(db.beginAuthFlowConnect('c-begin', 60_000)).toBeNull()
 
-    db.setAuthFlowConnectProvider('c-claim', 'github')
-    expect(db.claimAuthFlowConnectProvider('c-claim')).toBe('github')
-    expect(db.claimAuthFlowConnectProvider('c-claim')).toBeNull()
-    expect(db.getAuthFlow('c-claim')?.connectProvider).toBeNull()
+    db.setAuthFlowConnect('c-begin', GITHUB)
+    expect(db.beginAuthFlowConnect('c-begin', 60_000)).toMatchObject({
+      ...GITHUB,
+      state: 'in-flight',
+    })
+    expect(db.beginAuthFlowConnect('c-begin', 60_000)).toBeNull()
+    expect(db.getAuthFlow('c-begin')?.connect?.state).toBe('in-flight')
   })
 
-  it('stops being claimable when the flow expires, and goes with the row', () => {
+  it('cannot be begun once it is older than the lifetime asked for', () => {
+    createFlow('c-old')
+    db.setAuthFlowConnect('c-old', GITHUB)
+    db['db']
+      .prepare('UPDATE auth_flow SET connect_at = ? WHERE flow_id = ?')
+      .run(Date.now() - 11 * 60_000, 'c-old')
+    expect(db.beginAuthFlowConnect('c-old', 10 * 60_000)).toBeNull()
+    expect(db.getAuthFlow('c-old')?.connect?.state).toBe('pending')
+  })
+
+  it('records a mismatch only for a connect in flight, and can be cleared', () => {
+    createFlow('c-mm')
+    expect(db.markAuthFlowConnectMismatch('c-mm')).toBe(false)
+    db.setAuthFlowConnect('c-mm', GITHUB)
+    expect(db.markAuthFlowConnectMismatch('c-mm')).toBe(false)
+    db.beginAuthFlowConnect('c-mm', 60_000)
+    expect(db.markAuthFlowConnectMismatch('c-mm')).toBe(true)
+    expect(db.getAuthFlow('c-mm')?.connect?.state).toBe('mismatch')
+
+    db.clearAuthFlowConnect('c-mm')
+    expect(db.getAuthFlow('c-mm')?.connect).toBeNull()
+    // A later one starts afresh.
+    db.setAuthFlowConnect('c-mm', { ...GITHUB, login: null })
+    expect(db.getAuthFlow('c-mm')?.connect).toMatchObject({
+      state: 'pending',
+      login: null,
+    })
+  })
+
+  it('stops being begun when the flow expires, and goes with the row', () => {
     createFlow('c-lapse', Date.now() + 50)
-    db.setAuthFlowConnectProvider('c-lapse', 'github')
+    db.setAuthFlowConnect('c-lapse', GITHUB)
     // Move the flow's expiry into the past, as the clock would.
     db['db']
       .prepare('UPDATE auth_flow SET expires_at = ? WHERE flow_id = ?')
       .run(Date.now() - 1, 'c-lapse')
-    expect(db.claimAuthFlowConnectProvider('c-lapse')).toBeNull()
+    expect(db.beginAuthFlowConnect('c-lapse', 60_000)).toBeNull()
     expect(db.getAuthFlow('c-lapse')).toBeUndefined()
 
     createFlow('c-delete')
-    db.setAuthFlowConnectProvider('c-delete', 'github')
+    db.setAuthFlowConnect('c-delete', GITHUB)
     db.deleteAuthFlow('c-delete')
-    expect(db.claimAuthFlowConnectProvider('c-delete')).toBeNull()
+    expect(db.beginAuthFlowConnect('c-delete', 60_000)).toBeNull()
   })
 
   it('is per flow', () => {
     createFlow('c-a')
     createFlow('c-b')
-    db.setAuthFlowConnectProvider('c-a', 'github')
-    expect(db.claimAuthFlowConnectProvider('c-b')).toBeNull()
-    expect(db.claimAuthFlowConnectProvider('c-a')).toBe('github')
+    db.setAuthFlowConnect('c-a', GITHUB)
+    expect(db.beginAuthFlowConnect('c-b', 60_000)).toBeNull()
+    expect(db.beginAuthFlowConnect('c-a', 60_000)?.provider).toBe('github')
   })
 
   it('upgrades a v10 database in place and keeps existing flows', () => {
@@ -436,13 +473,11 @@ describe('auth_flow pending connect (v11)', () => {
 
     const upgraded = new EpdsDb(legacyPath)
     try {
-      expect(upgraded.getAuthFlow('legacy-flow')?.connectProvider).toBeNull()
-      expect(upgraded.setAuthFlowConnectProvider('legacy-flow', 'github')).toBe(
-        true,
-      )
-      expect(upgraded.claimAuthFlowConnectProvider('legacy-flow')).toBe(
-        'github',
-      )
+      expect(upgraded.getAuthFlow('legacy-flow')?.connect).toBeNull()
+      expect(upgraded.setAuthFlowConnect('legacy-flow', GITHUB)).toBe(true)
+      expect(
+        upgraded.beginAuthFlowConnect('legacy-flow', 60_000),
+      ).toMatchObject({ provider: 'github', accountId: '583231' })
     } finally {
       upgraded.close()
       for (const suffix of ['', '-wal', '-shm']) {

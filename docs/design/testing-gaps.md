@@ -165,9 +165,11 @@ this area's main gap: `login-page.ts`, `consent.ts`, `recovery.ts`, `account-log
 - `connect-during-sign-in.test.ts` runs the connect-during-sign-in flow on
   `createBetterAuth()` with a real `EpdsDb`, the real `/auth/complete` router
   and a cookie jar per browser: the unconnected click, the email code, the
-  second GitHub trip and the later one-click sign-in, plus the pending
-  connect's binding to the browser's flow, its expiry, the drop and failure
-  cases, and a victim finishing an attacker's flow. `connect-intent.test.ts`
+  question "Connect GitHub account _login_ to _email_?" (with its CSRF
+  check), the second GitHub trip and the later one-click sign-in, plus the
+  pending connect's binding to the browser's flow, its 10-minute lifetime,
+  the drop and failure cases, a flow left behind on a shared computer, and a
+  victim finishing an attacker's flow. `connect-intent.test.ts`
   covers the same module with better-auth stubbed.
 - `createBetterAuth()` can also be driven through `toNodeHandler` on an
   ephemeral Express server against a temp SQLite file migrated with

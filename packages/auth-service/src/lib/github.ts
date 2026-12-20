@@ -36,6 +36,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { GithubOptions } from 'better-auth/social-providers'
+import { noteProviderIdentity } from './provider-identity.js'
 
 /** better-auth provider id; also the callback path segment. */
 export const GITHUB_PROVIDER_ID = 'github'
@@ -75,15 +76,31 @@ export function parseGithubAccountId(accountId: string): {
   return { userId: accountId, host: null }
 }
 
+/** The longest login shown back to a person: GitHub's own limit is 39. */
+const MAX_LOGIN_LENGTH = 100
+
 /**
  * better-auth `mapProfileToUser` for GitHub: never a real or verified
  * email (see the module comment), and the GitHub username as the display
- * name.
+ * name. It also leaves the account's id and login for the callback's
+ * `after` hook (lib/provider-identity.ts), which has no other way to see
+ * them.
  */
 export function mapGithubProfileToUser(profile: {
   id?: unknown
   login?: unknown
 }): { email: string | undefined; emailVerified: false; name: string } {
+  const accountId = githubUserId(profile.id)
+  if (accountId) {
+    noteProviderIdentity({
+      providerId: GITHUB_PROVIDER_ID,
+      accountId,
+      login:
+        typeof profile.login === 'string' && profile.login
+          ? profile.login.slice(0, MAX_LOGIN_LENGTH)
+          : null,
+    })
+  }
   return {
     email: githubPlaceholderEmail(profile.id),
     emailVerified: false,

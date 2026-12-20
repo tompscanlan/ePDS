@@ -5,35 +5,46 @@
  * identity is not connected to any account, and a GitHub login never makes
  * or finds one by email. The person goes back to the login page, enters an
  * email and proves it with a code, and GitHub is then connected to that
- * account in the same visit. This module is the two ends of that hand-over;
- * lib/connect-only-providers.ts says which providers take part.
+ * account in the same visit, if they say so. This module is the steps of
+ * that hand-over; lib/connect-only-providers.ts says which providers take
+ * part.
  *
  * 1. {@link recordRefusedSignIn}, from better-auth's `after` hook on the
  *    provider callback: when the callback refused the sign-in with
- *    `signup_disabled`, note on the browser's auth flow that GitHub is
- *    waiting to be connected. Only that callback writes it, and only after
- *    better-auth accepted the browser's OAuth state cookie and the provider's
- *    code: a URL someone sends a victim cannot set it.
- * 2. {@link startPendingConnect}, from /auth/complete once a session exists:
- *    take the note off the flow (so it runs once and cannot loop) and start
- *    better-auth's explicit link for the signed-in user, which sends the
- *    browser to GitHub again.
- *
- * What the note holds is the provider's name and nothing else. No GitHub
- * identity is carried from the first round trip to the second. The identity
- * that gets connected is whoever this browser authorizes at GitHub in the
- * second round trip, linked to the user of this browser's session, under a
- * fresh OAuth state cookie that better-auth ties to that session. So an
- * attacker who started a flow, or who got a victim to finish one, can at
- * most make the victim's browser connect the victim's own GitHub to the
- * victim's own account.
+ *    `signup_disabled`, note on the browser's auth flow which GitHub account
+ *    was refused (its id, and its login to show back) and when. Only that
+ *    callback writes it, and only after better-auth accepted the browser's
+ *    OAuth state cookie and the provider's code: a URL someone sends a
+ *    victim cannot set it.
+ * 2. /auth/complete, once a session exists, does not act on the note by
+ *    itself. The note can be left by one person on a page that another
+ *    finishes (a shared computer), so it lapses after
+ *    {@link CONNECT_MARKER_MAX_AGE_MS}, and the person is asked first:
+ *    "Connect GitHub account <login> to <email>?", answered by a POST
+ *    behind the usual CSRF check.
+ * 3. {@link startConfirmedConnect}, on "Connect": mark the note in flight
+ *    (so it runs once and cannot loop) and start better-auth's explicit link
+ *    for the signed-in user, which sends the browser to GitHub again.
+ * 4. At that second round trip better-auth links whichever GitHub account
+ *    the browser proves, to the user of this browser's session, under a
+ *    fresh OAuth state cookie it ties to that session. A hook in
+ *    better-auth.ts refuses to link any account but the one the person was
+ *    shown (the id on the note), and records a mismatch for /auth/complete
+ *    to report.
  */
-import type { EpdsDb } from '@certified-app/shared'
+import type { AuthFlowConnect, EpdsDb } from '@certified-app/shared'
 import { createLogger } from '@certified-app/shared'
 import type { ConnectOnlyProvider } from './connect-only-providers.js'
+import type { ProviderIdentity } from './provider-identity.js'
 import { providerAuthorizationUrl } from './start-social-sign-in.js'
 
 const logger = createLogger('auth:connect-intent')
+
+/**
+ * How long a refused GitHub click stays good for connecting: the person must
+ * prove their email and say yes within this time of the click.
+ */
+export const CONNECT_MARKER_MAX_AGE_MS = 10 * 60 * 1000
 
 /** The error better-auth redirects with when a sign-in has no account to find. */
 export const SIGNUP_DISABLED = 'signup_disabled'
@@ -89,29 +100,57 @@ export function refusedConnectProvider(
 
 /**
  * Note on the browser's auth flow (`flowId`, from its cookie) that the
- * provider whose callback just returned is waiting to be connected. Never
- * throws: the redirect to the login page must still happen.
+ * account `identity` just refused by the provider's callback is waiting to
+ * be connected. Never throws: the redirect to the login page must still
+ * happen. Without an identity (the provider's profile gave no usable id)
+ * nothing is noted, and the person is told to connect in account settings
+ * instead.
  */
 export function recordRefusedSignIn(args: {
-  db: Pick<EpdsDb, 'setAuthFlowConnectProvider'>
+  db: Pick<EpdsDb, 'setAuthFlowConnect'>
   flowId: string | null | undefined
   providerId: unknown
   returned: unknown
   configured: readonly ConnectOnlyProvider[]
+  identity: ProviderIdentity | undefined
 }): void {
-  const { db, flowId, providerId, returned, configured } = args
+  const { db, flowId, providerId, returned, configured, identity } = args
   try {
     const provider = refusedConnectProvider(providerId, returned, configured)
-    if (!provider || !flowId) return
-    if (db.setAuthFlowConnectProvider(flowId, provider.id)) {
+    if (!provider || !flowId || identity?.providerId !== provider.id) return
+    if (
+      db.setAuthFlowConnect(flowId, {
+        provider: provider.id,
+        accountId: identity.accountId,
+        login: identity.login,
+      })
+    ) {
       logger.info(
         { flowId, provider: provider.id },
-        'Sign-in not connected yet: will connect it after the email code',
+        'Sign-in not connected yet: will offer to connect it after the email code',
       )
     }
   } catch (err) {
     logger.error({ err }, 'Failed to note the pending connect on the auth flow')
   }
+}
+
+/**
+ * The connect to offer on this flow, with its provider: one that is still
+ * `pending`, no older than {@link CONNECT_MARKER_MAX_AGE_MS}, for a provider
+ * that is configured and connects during sign-in. Null otherwise.
+ */
+export function offerableConnect(
+  connect: AuthFlowConnect | null | undefined,
+  configured: readonly ConnectOnlyProvider[],
+  now: number = Date.now(),
+): { connect: AuthFlowConnect; provider: ConnectOnlyProvider } | null {
+  if (connect?.state !== 'pending') return null
+  if (now - connect.at > CONNECT_MARKER_MAX_AGE_MS) return null
+  const provider = configured.find(
+    (p) => p.id === connect.provider && p.connectDuringSignIn,
+  )
+  return provider ? { connect, provider } : null
 }
 
 /** The part of better-auth's API the connect step uses. */
@@ -131,6 +170,28 @@ interface ConnectAuth {
   }
 }
 
+/**
+ * Whether the signed-in user (the session `headers` carry) already has a
+ * connection to `providerId`: true or false, or null when that could not be
+ * told, which callers treat like true rather than guess.
+ */
+export async function hasProviderAccount(
+  auth: { api: Pick<ConnectAuth['api'], 'listUserAccounts'> },
+  headers: Headers,
+  providerId: string,
+): Promise<boolean | null> {
+  try {
+    const accounts = await auth.api.listUserAccounts({ headers })
+    if (!Array.isArray(accounts)) return null
+    return accounts.some(
+      (a) => (a as { providerId?: unknown }).providerId === providerId,
+    )
+  } catch (err) {
+    logger.error({ err, providerId }, 'Failed to list the account connections')
+    return null
+  }
+}
+
 export interface ConnectStart {
   /** The provider's authorization URL to redirect the browser to. */
   url: string
@@ -139,12 +200,13 @@ export interface ConnectStart {
 }
 
 /**
- * If the flow has a pending connect, take it off the flow and start the
- * link for the signed-in user (the session `headers` carry). Resolves to
- * where to send the browser, or null to carry on signing in without a
- * connect: nothing was pending, or it was dropped, or it could not start.
- * A person who proved their email by code is never stopped by a connect
- * that does not happen.
+ * The person said yes to the connect pending on the flow: mark it in flight
+ * and start the link for the signed-in user (the session `headers` carry).
+ * Resolves to where to send the browser, or null to carry on signing in
+ * without a connect: nothing was pending or it had lapsed, it could not
+ * start, or the account already has one (the note is cleared then). A person
+ * who proved their email by code is never stopped by a connect that does not
+ * happen.
  *
  * It is dropped when the account already has a connection to this
  * provider: that is a different identity from the one that was not found
@@ -153,40 +215,36 @@ export interface ConnectStart {
  * connected to some other account fails at the provider's return instead,
  * where better-auth refuses to move it (account_already_linked_to_different_user).
  */
-export async function startPendingConnect(args: {
+export async function startConfirmedConnect(args: {
   auth: ConnectAuth
-  db: Pick<EpdsDb, 'claimAuthFlowConnectProvider'>
+  db: Pick<EpdsDb, 'beginAuthFlowConnect' | 'clearAuthFlowConnect'>
   flowId: string
   headers: Headers
   configured: readonly ConnectOnlyProvider[]
 }): Promise<ConnectStart | null> {
   const { auth, db, flowId, headers, configured } = args
-  const providerId = db.claimAuthFlowConnectProvider(flowId)
-  if (!providerId) return null
+  const begun = db.beginAuthFlowConnect(flowId, CONNECT_MARKER_MAX_AGE_MS)
+  if (!begun) return null
 
   const provider = configured.find(
-    (p) => p.id === providerId && p.connectDuringSignIn,
+    (p) => p.id === begun.provider && p.connectDuringSignIn,
   )
   if (!provider) {
     logger.warn(
-      { flowId, providerId },
+      { flowId, providerId: begun.provider },
       'Dropping a connect for a provider that is not available',
     )
+    db.clearAuthFlowConnect(flowId)
     return null
   }
 
   try {
-    const accounts = await auth.api.listUserAccounts({ headers })
-    if (
-      !Array.isArray(accounts) ||
-      accounts.some(
-        (a) => (a as { providerId?: unknown }).providerId === provider.id,
-      )
-    ) {
+    if ((await hasProviderAccount(auth, headers, provider.id)) !== false) {
       logger.info(
         { flowId, provider: provider.id },
         'Dropping the connect: this account already has one for the provider',
       )
+      db.clearAuthFlowConnect(flowId)
       return null
     }
     const { headers: linkHeaders, response } = await auth.api.linkSocialAccount(
@@ -207,6 +265,7 @@ export async function startPendingConnect(args: {
         { flowId, provider: provider.id },
         'Link returned no provider URL',
       )
+      db.clearAuthFlowConnect(flowId)
       return null
     }
     logger.info(
@@ -219,6 +278,7 @@ export async function startPendingConnect(args: {
       { err, flowId, provider: provider.id },
       'Failed to start the connect',
     )
+    db.clearAuthFlowConnect(flowId)
     return null
   }
 }

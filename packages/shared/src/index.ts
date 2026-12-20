@@ -4,6 +4,8 @@ export type {
   BackupEmailRow,
   EmailRateLimitRow,
   AuthFlowRow,
+  AuthFlowConnect,
+  AuthFlowConnectState,
 } from './db.js'
 export {
   generateVerificationToken,
