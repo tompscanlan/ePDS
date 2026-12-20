@@ -327,9 +327,11 @@ control of the address:
     `<login>` to `<email>`?" and answers Connect or Skip. On Connect the
     browser goes to GitHub a second time, which GitHub usually answers
     without a prompt, and that GitHub identity is connected to the account
-    just signed in to. On Skip, or if the second trip fails or is
-    cancelled, the person is signed in without GitHub connected and can
-    connect it in Account Settings. The pending connect is held on the
+    just signed in to. On Skip the person signs in without it. If
+    the second trip fails or is cancelled, a one-line notice says GitHub was
+    not connected and can be connected later in Account Settings, with a
+    Continue button; the sign-in then goes on without it. Either way they
+    can connect it in Account Settings. The pending connect is held on the
     browser's sign-in flow on the server: it names the GitHub account that
     was refused (its numeric id, and its login to show back) and the time,
     lapses after 10 minutes and with that flow, runs once, and is dropped

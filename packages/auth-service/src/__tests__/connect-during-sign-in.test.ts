@@ -911,12 +911,13 @@ describe('?epds_connect=failed is honoured only for a connect in flight', () => 
     await signInWithCode(browser, 'alice@example.com')
     const hop = await connectYes(browser)
     expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('in-flight')
-    const done = await complete(
+    const notice = await complete(
       browser,
       '?epds_connect=failed&error=access_denied',
     )
-    expect(done.location).toBe('/auth/choose-handle')
+    expect(notice.status).toBe(200)
     expect(db.getAuthFlow('flow-1')?.connect).toBeNull()
+    expect((await complete(browser)).location).toBe('/auth/choose-handle')
     expect(hop.location).toMatch(/^https:\/\/github\.com\//)
   })
 })
@@ -980,8 +981,15 @@ describe('when the connect cannot go ahead', () => {
       /^\/auth\/complete\?epds_connect=failed&error=account_already_linked|^\/auth\/complete\?epds_connect=failed&error=unable_to_link_account/,
     )
 
-    // That return signs Carol in; it neither errors nor connects.
-    const done = await complete(carol, returned?.slice('/auth/complete'.length))
+    // That return tells Carol, then signs her in; it neither errors nor connects.
+    const notice = await complete(
+      carol,
+      returned?.slice('/auth/complete'.length),
+    )
+    expect(notice.status).toBe(200)
+    expect(notice.body).toContain('GitHub was not connected.')
+    expect(notice.body).toContain('account settings')
+    const done = await complete(carol)
     expect(done.location).toBe('/auth/choose-handle')
     expect(await githubAccountsOf('carol@example.com')).toEqual([])
     expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
@@ -1007,10 +1015,21 @@ describe('when the connect cannot go ahead', () => {
     expect(location).toBe(
       '/auth/complete?epds_connect=failed&error=access_denied',
     )
-    const done = await complete(
+    // A one-line notice, with a way on: the app's redirect has no place for
+    // one, so it comes first.
+    const notice = await complete(
       browser,
       location.slice('/auth/complete'.length),
     )
+    expect(notice.status).toBe(200)
+    expect(notice.body).toContain(
+      'GitHub was not connected. You can connect it later in account settings.',
+    )
+    expect(notice.body).toContain('href="/auth/complete"')
+    expect(notice.body).toContain('Continue')
+
+    // Continue signs in as usual, without GitHub.
+    const done = await complete(browser)
     expect(done.location).toBe('/auth/choose-handle')
     expect(await githubAccountsOf('alice@example.com')).toEqual([])
   })

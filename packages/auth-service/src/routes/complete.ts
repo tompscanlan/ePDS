@@ -11,6 +11,9 @@
  * Flow:
  *   1. Read epds_auth_flow cookie → get flow_id
  *   2. Look up auth_flow row → get request_uri, client_id
+ *   2a. The return from a connect that was started in this flow and did not
+ *       complete (cancelled, refused, or another account than the one shown)
+ *       → a one-line notice with a Continue button, then sign-in goes on
  *   2b. Social sign-in failed or was cancelled (?error=, this route is also
  *       the social buttons' errorCallbackURL) → back to the login page for
  *       this flow with a fixed message (lib/social-sign-in-error.ts)
@@ -47,6 +50,7 @@ import { asRequestString } from '../lib/validation.js'
 import type { AuthServiceContext } from '../context.js'
 import { cleanExit } from '../lib/clean-exit.js'
 import { configuredConnectOnlyProviders } from '../better-auth.js'
+import { connectOnlyProvider } from '../lib/connect-only-providers.js'
 import {
   CONNECT_FAILED,
   CONNECT_RETURN_PARAM,
@@ -382,32 +386,34 @@ export function createCompleteRouter(
         flow.connect?.state === 'mismatch')
     if (connectFailed) {
       const mismatch = flow.connect?.state === 'mismatch'
+      const name =
+        connectOnlyProvider(flow.connect?.provider)?.name ?? 'The account'
       logger.info(
         { flowId, error: req.query.error, mismatch },
         'Connect did not complete: signing in without it',
       )
-      if (mismatch) {
-        // The provider answered with another account than the one shown:
-        // it was not connected. Say so before carrying on.
-        ctx.db.clearAuthFlowConnect(flowId)
-        res.set('Cache-Control', 'no-store')
-        res.type('html').send(
-          renderConnectNoticePage({
-            title: 'Not connected',
-            message:
-              'That is not the account we asked about, so it was not connected. You can connect an account later in account settings.',
-            continueHref: '/auth/complete',
-          }),
-        )
-        return
-      }
+      // Say so before carrying on: the next hop is the app, which has no
+      // place for a notice. Continue goes on to /auth/complete, which signs
+      // the person in as usual (nothing is pending any more).
+      ctx.db.clearAuthFlowConnect(flowId)
+      res.set('Cache-Control', 'no-store')
+      res.type('html').send(
+        renderConnectNoticePage({
+          title: 'Not connected',
+          message: mismatch
+            ? 'That is not the account we asked about, so it was not connected. You can connect an account later in account settings.'
+            : `${name} was not connected. You can connect it later in account settings.`,
+          continueHref: '/auth/complete',
+        }),
+      )
+      return
     }
 
     // Step 2b: a social sign-in that was cancelled or refused comes back
     // here via errorCallbackURL with ?error=<code>. Return to the login
     // page for this flow before reading any session: a session left in
     // this browser by an earlier sign-in must not be used instead.
-    if (req.query.error !== undefined && !connectFailed) {
+    if (req.query.error !== undefined) {
       const code = socialSignInErrorCode(req.query.error)
       logger.info(
         { flowId, error: req.query.error, code },
