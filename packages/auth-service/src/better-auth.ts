@@ -308,6 +308,12 @@ export function dropConnectOnlyTokens(account: {
  * somebody else). Anything but the shown account is refused: nothing is
  * linked, and the flow is marked `mismatch` for /auth/complete to report.
  * Linking from account settings has no connect in flight and is untouched.
+ *
+ * It does not fail closed when the note is missing: a link made from account
+ * settings looks the same to this hook (no flow, or a flow with no note), and
+ * must keep working. So /auth/complete keeps the note, and the flow, for as
+ * long as a return from the provider can still come back (lib/connect-intent.ts
+ * connectStillRunning), and this hook only has to read it.
  */
 export function refuseOtherConnectIdentity(
   db: Pick<EpdsDb, 'getAuthFlow' | 'markAuthFlowConnectMismatch'>,

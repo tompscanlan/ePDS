@@ -48,6 +48,29 @@ const logger = createLogger('auth:connect-intent')
  */
 export const CONNECT_MARKER_MAX_AGE_MS = 10 * 60 * 1000
 
+/**
+ * How long, from the note, a connect can still be running at the provider:
+ * it can start up to {@link CONNECT_MARKER_MAX_AGE_MS} after the note, and
+ * better-auth's OAuth state for the trip lasts 10 minutes more. Past this no
+ * return from the provider can be accepted, so an `in-flight` note is dead.
+ */
+export const CONNECT_IN_FLIGHT_MAX_AGE_MS = 2 * CONNECT_MARKER_MAX_AGE_MS
+
+/**
+ * Whether the connect is `in-flight` and a return from the provider can still
+ * come back for it. /auth/complete must leave such a note (and the flow that
+ * holds it) alone: it is what refuses an account other than the one shown.
+ */
+export function connectStillRunning(
+  connect: Pick<AuthFlowConnect, 'state' | 'at'> | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  return (
+    connect?.state === 'in-flight' &&
+    now - connect.at <= CONNECT_IN_FLIGHT_MAX_AGE_MS
+  )
+}
+
 /** The error better-auth redirects with when a sign-in has no account to find. */
 export const SIGNUP_DISABLED = 'signup_disabled'
 

@@ -625,14 +625,99 @@ describe('the pending connect belongs to the browser’s flow', () => {
     await signInWithCode(browser, 'alice@example.com')
     const first = await connectYes(browser)
     expect(first.location).toMatch(/^https:\/\/github\.com\//)
+    // The connect is running at GitHub: a second look here neither signs in
+    // nor sends the browser to GitHub again.
     const second = await complete(browser)
-    expect(second.location).toBe('/auth/choose-handle')
+    expect(second.status).toBe(200)
+    expect(second.location).toBeNull()
+    expect(second.body).toContain('still being connected')
     // Nor does answering the question a second time.
     const link = vi.spyOn(auth.api, 'linkSocialAccount')
     expect((await postConnect(browser, 'connect')).location).toBe(
       '/auth/complete',
     )
     expect(link).not.toHaveBeenCalled()
+  })
+})
+
+describe('a connect in flight', () => {
+  /** Carol at the kiosk, GitHub shown as the attacker's, connect started. */
+  async function startedAtKiosk() {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:carol')
+    const kiosk = openAuthorize('flow-1')
+    await clickGithub(kiosk, { id: 666, login: 'attacker-gh' })
+    await signInWithCode(kiosk, 'carol@example.com')
+    const hop = await connectYes(kiosk)
+    expect(hop.location).toMatch(/^https:\/\/github\.com\//)
+    return { kiosk, hop }
+  }
+
+  it('is not cleared by a stray /auth/complete, so another GitHub account is still refused', async () => {
+    const { kiosk, hop } = await startedAtKiosk()
+    // A double click, Back or a second tab: no sign-in, no change.
+    const again = await complete(kiosk)
+    expect(again.status).toBe(200)
+    expect(again.location).toBeNull()
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('in-flight')
+    expect(kiosk.get(FLOW_COOKIE)).toBe('flow-1')
+
+    const returned = await followToGithub(kiosk, hop.location, {
+      id: 777,
+      login: 'carol-gh',
+    })
+    expect(returned).toMatch(/^\/auth\/complete\?epds_connect=failed&error=/)
+    expect(await githubAccountsOf('carol@example.com')).toEqual([])
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('mismatch')
+  })
+
+  it('is not cleared by a second POST of the answer either', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:carol')
+    const kiosk = openAuthorize('flow-1')
+    await clickGithub(kiosk, { id: 666, login: 'attacker-gh' })
+    await signInWithCode(kiosk, 'carol@example.com')
+    const page = await complete(kiosk)
+    const csrf = /name="csrf" value="([^"]*)"/.exec(page.body)?.[1] ?? ''
+    const first = await postConnect(kiosk, 'connect', csrf)
+    const second = await postConnect(kiosk, 'connect', csrf)
+    expect(second.location).toBe('/auth/complete')
+    expect((await complete(kiosk)).location).toBeNull()
+    expect(db.getAuthFlow('flow-1')?.connect?.state).toBe('in-flight')
+
+    const returned = await followToGithub(kiosk, first.location, {
+      id: 777,
+      login: 'carol-gh',
+    })
+    expect(returned).toContain('epds_connect=failed')
+    expect(await githubAccountsOf('carol@example.com')).toEqual([])
+  })
+
+  it('still ends with the real return: the account is connected, then sign-in goes on', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    const hop = await connectYes(browser)
+    // A stray look first, then the provider's answer.
+    expect((await complete(browser)).location).toBeNull()
+    const returned = await followToGithub(browser, hop.location, ALICE_GH)
+    expect(returned).toBe('/auth/complete')
+    const done = await complete(browser)
+    expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+    expect(db.getAuthFlow('flow-1')).toBeUndefined()
+  })
+
+  it('lapses once no return from the provider can come back any more', async () => {
+    const { kiosk } = await startedAtKiosk()
+    const connect = db.getAuthFlow('flow-1')?.connect
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime((connect?.at ?? 0) + 20 * 60 * 1000 + 1000)
+      const done = await complete(kiosk)
+      expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

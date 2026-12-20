@@ -54,6 +54,7 @@ import { connectOnlyProvider } from '../lib/connect-only-providers.js'
 import {
   CONNECT_FAILED,
   CONNECT_RETURN_PARAM,
+  connectStillRunning,
   hasProviderAccount,
   offerableConnect,
   sessionProvedInThisFlow,
@@ -458,11 +459,41 @@ export function createCompleteRouter(
         )
         return
       }
+      // A connect that is running at the provider stays as it is until the
+      // provider answers: a second request here (a double click, Back, a
+      // second tab) is not that answer, and clearing the note, or the flow
+      // below, would leave the return unchecked against the account that was
+      // shown. Only an account that has the provider connected now is the
+      // answer, and then the note has done its work.
+      if (
+        connectStillRunning(flow.connect) &&
+        (await hasProviderAccount(
+          auth,
+          fromNodeHeaders(req.headers),
+          flow.connect.provider,
+        )) !== true
+      ) {
+        logger.info(
+          { flowId, provider: flow.connect.provider },
+          'A connect is still in flight: not signing in yet',
+        )
+        res.set('Cache-Control', 'no-store')
+        res.type('html').send(
+          renderConnectNoticePage({
+            title: 'Connecting',
+            message: `${
+              connectOnlyProvider(flow.connect.provider)?.name ?? 'The account'
+            } is still being connected. Finish at the provider, or continue in a few minutes.`,
+            continueHref: '/auth/complete',
+          }),
+        )
+        return
+      }
       // Anything else has done its work or cannot be trusted: the return from
-      // the provider with no error (the account was connected), a note that
-      // lapsed, a provider that is not available any more, or a session that
-      // was not proved by a code in this flow (one already in the browser, or
-      // a Google sign-in on the same page).
+      // the provider (the account was connected), a note that lapsed, a
+      // provider that is not available any more, or a session that was not
+      // proved by a code in this flow (one already in the browser, or a
+      // Google sign-in on the same page).
       logger.info(
         { flowId, provider: flow.connect.provider, state: flow.connect.state },
         'Clearing the pending connect',
