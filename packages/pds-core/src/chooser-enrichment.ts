@@ -78,6 +78,19 @@ function asciiJson(value: unknown): string {
 }
 
 /**
+ * The account an element's own text names, or null: the text, trimmed and
+ * with one leading `@` removed, must be a handle or a DID exactly. A part
+ * of one does not count (`val.pds.test` is not in `al.pds.test`, and the
+ * first of two accounts must not stand for the second). Plain ES5 source,
+ * inlined into the injected script, and also evaluated by its test.
+ */
+export const MATCH_CHOOSER_ROW_JS = `function matchChooserRow(own, byHandle, byDid) {
+    var text = String(own).trim();
+    if (text.charAt(0) === '@') text = text.slice(1);
+    return byHandle[text] || byDid[text] || null;
+  }`
+
+/**
  * Build the post-hydration enrichment script injected into `/account*`
  * HTML responses. Returns a JS source string that will run in the
  * browser with the SPA's origin.
@@ -187,6 +200,7 @@ export function buildChooserEnrichmentScript(): string {
   // Enrich each visible account row with its email. Runs repeatedly
   // via a MutationObserver because the SPA hydrates/re-renders after
   // initial HTML delivery.
+  ${MATCH_CHOOSER_ROW_JS}
   function enrich(authOrigin) {
     if (!captured || !Array.isArray(captured)) return;
     var handleMode = readHandleMode();
@@ -203,9 +217,9 @@ export function buildChooserEnrichmentScript(): string {
       if (did) byDid[did] = info;
     });
 
-    // Find the deepest element whose own text content contains a known
-    // handle or DID, and append the email next to it. Upstream's markup
-    // varies between versions; walking by leaf-element text is more
+    // Find the deepest element whose own text content is a known handle
+    // or DID (exactly, see matchChooserRow), and append the email next to
+    // it. Upstream's markup varies between versions; walking by leaf-element text is more
     // resilient than guessing at class names. We skip elements that have
     // children whose text also matches (so we only label the deepest
     // match per row — usually a <span> or similar inline container).
@@ -224,15 +238,7 @@ export function buildChooserEnrichmentScript(): string {
         if (c.nodeType === Node.TEXT_NODE) own += c.data;
       }
       if (!own) continue;
-      var found = null;
-      for (var handle in byHandle) {
-        if (own.indexOf(handle) >= 0) { found = byHandle[handle]; break; }
-      }
-      if (!found) {
-        for (var did in byDid) {
-          if (own.indexOf(did) >= 0) { found = byDid[did]; break; }
-        }
-      }
+      var found = matchChooserRow(own, byHandle, byDid);
       if (found && found.email) {
         matches.push({ el: node, email: found.email, did: found.did });
       }

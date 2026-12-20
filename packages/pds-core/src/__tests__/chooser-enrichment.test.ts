@@ -6,6 +6,7 @@ import {
   injectHandleModeMeta,
   injectScriptIntoHead,
   isChooserRequest,
+  MATCH_CHOOSER_ROW_JS,
   sha256Base64,
 } from '../chooser-enrichment.js'
 
@@ -39,6 +40,65 @@ describe('buildChooserEnrichmentScript (HYPER-268)', () => {
 
   it('is deterministic', () => {
     expect(buildChooserEnrichmentScript()).toBe(buildChooserEnrichmentScript())
+  })
+})
+
+describe('which account a chooser row names', () => {
+  type Info = { email: string; did: string }
+  const match = new Function(
+    `${MATCH_CHOOSER_ROW_JS}; return matchChooserRow`,
+  )() as (
+    own: string,
+    byHandle: Record<string, Info>,
+    byDid: Record<string, Info>,
+  ) => Info | null
+  const al: Info = { email: 'al@example.com', did: 'did:plc:al' }
+  const val: Info = { email: 'val@example.com', did: 'did:plc:val' }
+  const byHandle = Object.assign(Object.create(null) as Record<string, Info>, {
+    'al.pds.test': al,
+    'val.pds.test': val,
+  })
+  const byDid = Object.assign(Object.create(null) as Record<string, Info>, {
+    'did:plc:al': al,
+    'did:plc:val': val,
+  })
+
+  it('is the script’s own matcher, not a copy', () => {
+    const script = buildChooserEnrichmentScript()
+    expect(script).toContain(MATCH_CHOOSER_ROW_JS)
+    expect(script).toContain('matchChooserRow(own, byHandle, byDid)')
+    expect(script).not.toContain('own.indexOf(')
+  })
+
+  it('does not take val.pds.test for al.pds.test, in either order', () => {
+    expect(match('val.pds.test', byHandle, byDid)).toBe(val)
+    expect(match('al.pds.test', byHandle, byDid)).toBe(al)
+    const reversed = Object.assign(
+      Object.create(null) as Record<string, Info>,
+      {
+        'val.pds.test': val,
+        'al.pds.test': al,
+      },
+    )
+    expect(match('val.pds.test', reversed, byDid)).toBe(val)
+  })
+
+  it('takes the handle with spaces around it and a leading @', () => {
+    expect(match('  @val.pds.test\n', byHandle, byDid)).toBe(val)
+  })
+
+  it('takes a DID exactly too', () => {
+    expect(match('did:plc:val', byHandle, byDid)).toBe(val)
+  })
+
+  it('takes nothing for a part of a handle or text around one', () => {
+    expect(match('xval.pds.test', byHandle, byDid)).toBeNull()
+    expect(match('val.pds.test.evil', byHandle, byDid)).toBeNull()
+    expect(match('Sign in as val.pds.test', byHandle, byDid)).toBeNull()
+    expect(match('l.pds.test', byHandle, byDid)).toBeNull()
+    expect(match('@@val.pds.test', byHandle, byDid)).toBeNull()
+    expect(match('', byHandle, byDid)).toBeNull()
+    expect(match('__proto__', byHandle, byDid)).toBeNull()
   })
 })
 
