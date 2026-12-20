@@ -274,13 +274,15 @@ hostname, e.g. one for each environment):
    `read:user`, and never uses or stores an email address from GitHub.
 4. Client apps opt in with `"github"` in `epds_social_providers`.
 
-Token storage: better-auth writes the access token GitHub returns onto the
-account row, when GitHub is connected and at every later GitHub sign-in,
-and has no option to skip that (only `account.encryptOAuthTokens`, which
-ePDS leaves off, in plain text like Google's). ePDS never uses the token.
-Because ePDS asks for no scopes it can read GitHub's public data only.
-Dropping it would need a database hook that rewrites better-auth's own
-rows, so it is not done; decide whether you want that before production.
+Token storage: ePDS stores none of GitHub's tokens. better-auth would write
+the access token (and any refresh or ID token) onto the account row when
+GitHub is connected and at every later GitHub sign-in; a better-auth
+database hook clears them before the row is written, for GitHub and for
+OpenStreetMap, the connect-only providers. ePDS uses the provider only to
+learn the user id (the row's `accountId`) and never calls it again. Google's
+tokens are stored as before. Rows written by an earlier build keep the token
+they have until the next sign-in with that provider overwrites it with
+nothing.
 
 #### Which social sign-ins are trusted
 

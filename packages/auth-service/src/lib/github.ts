@@ -21,14 +21,10 @@
  *   `user:email`) are switched off, which leaves a token that can read only
  *   public data, enough for the numeric id from `GET /user`. GitHub's email
  *   is never requested, used or stored.
- * - TOKEN STORAGE (open): better-auth writes the access token GitHub
- *   returns onto the account row, at connect time and at every sign-in, and
- *   has no option to skip it (only `account.encryptOAuthTokens`, which is
- *   off). ePDS never uses that token after the sign-in. Because no scopes
- *   are requested it can read public GitHub data only. Not worked around
- *   here: dropping it would need a `databaseHooks.account` hook that rewrites
- *   better-auth's own rows, which is a choice for the operator of this
- *   fork. See "GitHub setup" in docs/configuration.md.
+ * - No token is kept. better-auth writes the access token GitHub returns
+ *   onto the account row, at connect time and at every sign-in, and has no
+ *   option to skip it, so `databaseHooks.account` in better-auth.ts clears
+ *   it (see `dropConnectOnlyTokens`). ePDS never uses it after the sign-in.
  *
  * The identity is connected from a session that proved its email by code:
  * from account settings, or in the same visit as a first GitHub click

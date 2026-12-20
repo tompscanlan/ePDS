@@ -35,6 +35,7 @@ import {
 } from './lib/provider-identity.js'
 import {
   CONNECT_ONLY_PROVIDERS,
+  connectOnlyProvider,
   type ConnectOnlyProvider,
 } from './lib/connect-only-providers.js'
 import { buildGithubOptions } from './lib/github.js'
@@ -263,6 +264,35 @@ export const databaseHooks = {
 /** The part of better-auth's endpoint context the account hooks read. */
 interface HookContext {
   getCookie: (name: string) => string | null | undefined
+}
+
+/**
+ * What a connect-only provider's account row keeps instead of the tokens
+ * better-auth gets from it.
+ */
+const NO_PROVIDER_TOKENS = {
+  accessToken: null,
+  refreshToken: null,
+  idToken: null,
+} as const
+
+/**
+ * better-auth `databaseHooks.account.create.before` and `update.before`,
+ * for a connect-only provider: store none of the provider's tokens.
+ *
+ * ePDS uses a connect-only provider for one thing, to learn the provider's
+ * stable user id during the round trip, and never calls the provider again,
+ * so the access, refresh and ID tokens better-auth would write onto the
+ * account row (when it is linked, and again at every sign-in) are credentials
+ * kept for nothing. The id the account is found by is the row's `accountId`,
+ * not a token. Other providers (Google) are left as they are.
+ */
+export function dropConnectOnlyTokens(account: {
+  providerId?: unknown
+}): { data: typeof NO_PROVIDER_TOKENS } | undefined {
+  return connectOnlyProvider(account.providerId)
+    ? { data: NO_PROVIDER_TOKENS }
+    : undefined
 }
 
 /**
@@ -575,8 +605,12 @@ export function createBetterAuth(
       ...databaseHooks,
       account: {
         create: {
-          before: (account, ctx) =>
-            refuseOtherConnectIdentity(db, account, ctx),
+          before: async (account, ctx) =>
+            (await refuseOtherConnectIdentity(db, account, ctx)) ??
+            dropConnectOnlyTokens(account),
+        },
+        update: {
+          before: (data) => Promise.resolve(dropConnectOnlyTokens(data)),
         },
       },
     },
