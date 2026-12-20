@@ -163,8 +163,8 @@ describe('sessionProvedInThisFlow', () => {
 
   it('accepts the session an emailed code made on this flow after the note', () => {
     expect(proved(code(), session())).toBe(true)
-    // At the very same instant counts too.
-    expect(proved(code({ at: 1000 }), session({ createdAt: 1000 }))).toBe(true)
+    // One millisecond later is enough.
+    expect(proved(code({ at: 1001 }), session({ createdAt: 1001 }))).toBe(true)
   })
 
   it.each([
@@ -177,6 +177,16 @@ describe('sessionProvedInThisFlow', () => {
       session({ createdAt: new Date(999) }),
     ],
     ['a code verified before the note', code({ at: 999 }), session()],
+    [
+      'a session made in the same millisecond as the note',
+      code(),
+      session({ createdAt: 1000 }),
+    ],
+    [
+      'a code verified in the same millisecond as the note',
+      code({ at: 1000 }),
+      session(),
+    ],
     ['a session without an id', code(), session({ id: undefined })],
     ['a session without a date', code(), session({ createdAt: 'x' })],
   ])('rejects %s', (_label, c, s) => {

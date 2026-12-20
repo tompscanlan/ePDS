@@ -164,7 +164,13 @@ export function recordRefusedSignIn(args: {
  * Whether `session` is the one the person proved their email with in this
  * flow, after the pending connect was noted: the session an emailed code
  * created on this flow (better-auth.ts records it from the sign-in
- * endpoint's `after` hook), made at or after the note.
+ * endpoint's `after` hook), made after the note.
+ *
+ * Both comparisons are strict. The times are milliseconds (the note and the
+ * code session are `Date.now()`, and the session's `createdAt` is stored as an
+ * ISO string with milliseconds), and a person cannot read a code, type it and
+ * submit it within the millisecond of their GitHub click, so a session made
+ * in the very same millisecond as the note is not one a person proved.
  *
  * A session that was already in the browser (up to 7 days old), or one made
  * by another method on the same page (a Google sign-in), is not that, and a
@@ -184,8 +190,8 @@ export function sessionProvedInThisFlow(args: {
   ).getTime()
   return (
     Number.isFinite(created) &&
-    created >= connect.at &&
-    codeSession.at >= connect.at
+    created > connect.at &&
+    codeSession.at > connect.at
   )
 }
 

@@ -286,6 +286,8 @@ async function clickGithub(browser: Browser, user: GithubTestUser) {
 
 /** Prove `email` with a code, as the login page's code step does. */
 async function signInWithCode(browser: Browser, email: string) {
+  // The code is typed after the click, never in the same millisecond.
+  await new Promise((resolve) => setTimeout(resolve, 2))
   await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })
   const otp = codes.get(email)
   if (!otp) throw new Error(`no code was sent to ${email}`)
