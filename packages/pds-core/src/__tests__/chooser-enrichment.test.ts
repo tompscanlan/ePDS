@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  ANOTHER_ACCOUNT_URL_JS,
   appendScriptHashToCsp,
   buildChooserEnrichmentScript,
   createChooserEnrichmentMiddleware,
@@ -673,5 +674,59 @@ describe('createChooserEnrichmentMiddleware auth-origin meta (Another-account re
     expect(handleModeIdx).toBeGreaterThan(-1)
     expect(authOriginIdx).toBeGreaterThan(handleModeIdx)
     expect(scriptIdx).toBeGreaterThan(authOriginIdx)
+  })
+})
+
+describe('the auth-service URL the chooser links go to', () => {
+  const AUTH = 'https://auth.pds.test'
+  const CHOOSER_QUERY =
+    '?client_id=https%3A%2F%2Fapp.test%2Fclient.json&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Areq-1&login_hint=old%40example.com&scope=atproto'
+  const urlFor = (search: string, entry?: string): URL | '' => {
+    const build = runInNewContext(
+      `${ANOTHER_ACCOUNT_URL_JS}; buildAnotherAccountUrl`,
+      {
+        window: { location: { search } },
+        URLSearchParams,
+      },
+    ) as (origin: string, entry?: string) => string
+    const out = build(AUTH, entry)
+    return out ? new URL(out) : ''
+  }
+
+  it('is the script’s own function, used by Sign up with entry "signup"', () => {
+    const script = buildChooserEnrichmentScript()
+    expect(script).toContain(ANOTHER_ACCOUNT_URL_JS)
+    expect(script).toContain("buildAnotherAccountUrl(authOrigin, 'signup')")
+    // "Another account" and the last Sign out set no entry.
+    expect(script).toContain(
+      'window.location.href = buildAnotherAccountUrl(authOrigin);',
+    )
+  })
+
+  it('Sign up: forces a fresh sign-in, keeps the request, and marks itself epds_entry=signup', () => {
+    const u = urlFor(CHOOSER_QUERY, 'signup') as URL
+    expect(u.origin + u.pathname).toBe(`${AUTH}/oauth/authorize`)
+    expect(u.searchParams.get('prompt')).toBe('login')
+    expect(u.searchParams.get('epds_skip_par_hint')).toBe('1')
+    expect(u.searchParams.get('epds_entry')).toBe('signup')
+    expect(u.searchParams.get('login_hint')).toBeNull()
+    expect(u.searchParams.get('request_uri')).toBe(
+      'urn:ietf:params:oauth:request_uri:req-1',
+    )
+    expect(u.searchParams.get('client_id')).toBe('https://app.test/client.json')
+    expect(u.searchParams.get('scope')).toBe('atproto')
+  })
+
+  it('without an entry it sets none, and drops one already on the page URL', () => {
+    const plain = urlFor(CHOOSER_QUERY) as URL
+    expect(plain.searchParams.get('epds_entry')).toBeNull()
+    expect(plain.searchParams.get('prompt')).toBe('login')
+    const stale = urlFor(`${CHOOSER_QUERY}&epds_entry=signup`) as URL
+    expect(stale.searchParams.get('epds_entry')).toBeNull()
+  })
+
+  it('is empty when there is no request to resume', () => {
+    expect(urlFor('?client_id=x', 'signup')).toBe('')
+    expect(urlFor('', 'signup')).toBe('')
   })
 })

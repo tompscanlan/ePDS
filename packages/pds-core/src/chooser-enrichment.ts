@@ -27,7 +27,12 @@ import type {
   HandleMode,
   ResolveClientMetadataOptions,
 } from '@certified-app/shared'
-import { resolveHandleMode, VALID_HANDLE_MODES } from '@certified-app/shared'
+import {
+  EPDS_ENTRY_PARAM,
+  EPDS_ENTRY_SIGNUP,
+  resolveHandleMode,
+  VALID_HANDLE_MODES,
+} from '@certified-app/shared'
 
 /**
  * The strings of the upstream account chooser (`@atproto/oauth-provider-ui`,
@@ -125,6 +130,22 @@ export const SIGN_OUT_REQUEST_JS = `var API_PREFIX = '/@atproto/oauth-provider/~
   }`
 
 /**
+ * The auth-service URL the chooser's "Another account" and "Sign up" go to
+ * (and the last "Sign out"), as plain ES5 source inlined into the injected
+ * script and also evaluated by its tests. It reads `window.location.search`.
+ */
+export const ANOTHER_ACCOUNT_URL_JS = `function buildAnotherAccountUrl(authOrigin, entry) {
+    var params = new URLSearchParams(window.location.search || '');
+    if (!params.has('request_uri')) return '';
+    params.set('prompt', 'login');
+    params.set('epds_skip_par_hint', '1');
+    params.delete('login_hint');
+    params.delete('${EPDS_ENTRY_PARAM}');
+    if (entry) params.set('${EPDS_ENTRY_PARAM}', entry);
+    return authOrigin + '/oauth/authorize?' + params.toString();
+  }`
+
+/**
  * Build the post-hydration enrichment script injected into `/account*`
  * HTML responses. Returns a JS source string that will run in the
  * browser with the SPA's origin.
@@ -217,19 +238,18 @@ export function buildChooserEnrichmentScript(): string {
   // email form. URL login_hint is also dropped; the PAR-body hint
   // can't be mutated from here, hence the explicit skip flag.
   //
+  // The optional 'entry' says which control was clicked: it is added as the
+  // ePDS-private epds_entry parameter, which only changes how auth-service
+  // words its page. "Sign up" passes 'signup' (the page is then titled for
+  // making an account); it is not a security signal, prompt=login above is
+  // what stops an existing session being reused.
+  //
   // Returns '' when there is no request_uri in the current URL
   // (standalone /account navigation, bookmark, direct URL) — auth-service
   // rejects /oauth/authorize without request_uri with a 400, so letting
   // upstream handle the click is strictly better UX than a hard error
   // page. The caller skips the rebind in that case.
-  function buildAnotherAccountUrl(authOrigin) {
-    var params = new URLSearchParams(window.location.search || '');
-    if (!params.has('request_uri')) return '';
-    params.set('prompt', 'login');
-    params.set('epds_skip_par_hint', '1');
-    params.delete('login_hint');
-    return authOrigin + '/oauth/authorize?' + params.toString();
-  }
+  ${ANOTHER_ACCOUNT_URL_JS}
 
   // Enrich each visible account row with its email. Runs repeatedly
   // via a MutationObserver because the SPA hydrates/re-renders after
@@ -348,7 +368,8 @@ export function buildChooserEnrichmentScript(): string {
   // bundle crashes there. So where there is an OAuth flow to resume the
   // button is rebound to the same auth-service email form as "Another
   // account" (a new email gets an account there), and the label stays with
-  // it. Without one (standalone /account, or no auth origin configured)
+  // it. The page is opened in its sign-up mode (titled "Create your
+  // account"). Without one (standalone /account, or no auth origin configured)
   // there is nowhere to send the person, so the label and the button are
   // both hidden: a label with nothing under it leads nowhere. A lone
   // "Sign up" button (the welcome screen has one) is hidden too.
@@ -356,7 +377,9 @@ export function buildChooserEnrichmentScript(): string {
   function fixSignup(authOrigin) {
     var root = document.getElementById('root');
     if (!root) return;
-    var url = authOrigin ? buildAnotherAccountUrl(authOrigin) : '';
+    var url = authOrigin
+      ? buildAnotherAccountUrl(authOrigin, '${EPDS_ENTRY_SIGNUP}')
+      : '';
     var candidates = root.querySelectorAll('button, a, [role="button"]');
     for (var i = 0; i < candidates.length; i++) {
       var el = candidates[i];

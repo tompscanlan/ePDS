@@ -93,4 +93,10 @@ export {
   sanitiseHttpUrl,
 } from './start-over-href.js'
 export type { ReturnToApp } from './start-over-href.js'
+export {
+  EPDS_ENTRY_PARAM,
+  EPDS_ENTRY_SIGNUP,
+  parseEpdsEntry,
+} from './epds-entry.js'
+export type { EpdsEntry } from './epds-entry.js'
 export { requireEnv } from './require-env.js'

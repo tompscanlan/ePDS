@@ -41,8 +41,11 @@
 import { randomBytes } from 'node:crypto'
 import { type Router, type Request, type Response } from 'express'
 import {
+  EPDS_ENTRY_PARAM,
+  EPDS_ENTRY_SIGNUP,
   escapeHtml,
   createLogger,
+  parseEpdsEntry,
   resolveHandleMode as sharedResolveHandleMode,
   type HandleMode,
 } from '@certified-app/shared'
@@ -395,9 +398,16 @@ export function createLoginPageRouter(
       internalSecret,
     )
 
-    // The client asked for sign-up (prompt=create): the email step is titled
-    // for making an account. Same lookup, no extra round trip.
-    const signup = requestUri ? await fetchParSignup(parLookup) : false
+    // The email step is titled for making an account when the client asked
+    // for sign-up (prompt=create in the PAR request; same lookup, no extra
+    // round trip) or the person chose "Sign up" on the account chooser,
+    // which marks its link epds_entry=signup. Only the wording follows:
+    // session reuse is still decided by prompt=login, which that link also
+    // sets.
+    const entry = parseEpdsEntry(req.query[EPDS_ENTRY_PARAM])
+    const signup =
+      entry === EPDS_ENTRY_SIGNUP ||
+      (requestUri ? await fetchParSignup(parLookup) : false)
 
     // pds-core holds no live request for this request_uri: it went five
     // minutes without a visit, was already used, or never existed. Handing
