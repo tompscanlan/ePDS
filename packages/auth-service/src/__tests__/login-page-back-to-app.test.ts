@@ -30,10 +30,12 @@ describe('the Back to <app> link on the sign-in page', () => {
     const realFetch = testFetch
     vi.stubGlobal(
       'fetch',
-      (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-        String(input).startsWith('http://core.test:3000/')
+      (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input)
+        return url.startsWith('http://core.test:3000/')
           ? Promise.resolve(Response.json({}))
-          : realFetch(input, init),
+          : realFetch(input, init)
+      },
     )
     app = await startLoginPageApp('back-to-app')
     _seedClientMetadataCacheForTest(NAMED, {
