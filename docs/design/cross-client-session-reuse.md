@@ -107,6 +107,24 @@ upstream authorization-page responses. We extend the same pattern.
    pds-core. The rebind is idempotent via a `dataset.epdsRebound` marker
    on the div.
 
+5. **"Need an account? / Sign up" and "Sign out" (pds-core).** The chooser
+   the provider UI serves also carries a "Need an account?" label over a
+   "Sign up" button (shown because the PDS has handle domains). Upstream's
+   sign-up wizard is not used here, so the button is rebound the same way
+   as "Another account", to auth-service's email form with `prompt=login`
+   (a new email gets an account there), and the label stays with it. With
+   no `request_uri` to resume (standalone `/account`) the label and the
+   button are hidden together, so no label is left over nothing. They are
+   recognised by their text in every locale the provider UI ships
+   (`UPSTREAM_CHOOSER_TEXTS`; `chooser-enrichment-catalog.test.ts` reads the
+   installed package's catalogs and fails when an upgrade changes them).
+   The chooser has no way to forget a remembered account, but the provider
+   has an API for it: `POST /@atproto/oauth-provider/~api/sign-out` with
+   `{ did }` and the `csrf-token` cookie echoed in `x-csrf-token`. The
+   snippet adds a small "Sign out" button after each account row that calls
+   it, then reloads the chooser, or goes to the email form when no account
+   is left.
+
 ### Flow summaries
 
 **Session-holder, flow 2, default (single account):**

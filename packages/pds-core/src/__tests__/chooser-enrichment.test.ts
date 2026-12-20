@@ -30,8 +30,11 @@ describe('buildChooserEnrichmentScript (HYPER-268)', () => {
 
     expect(script).toContain('var handle = a.handle || a.preferred_username;')
     expect(script).toContain('var did = a.did || a.sub;')
-    expect(script).toContain("if (handle) byHandle[handle] = a.email || '';")
-    expect(script).toContain("if (did) byDid[did] = a.email || '';")
+    expect(script).toContain(
+      "var info = { email: a.email || '', did: did || '' };",
+    )
+    expect(script).toContain('if (handle) byHandle[handle] = info;')
+    expect(script).toContain('if (did) byDid[did] = info;')
   })
 
   it('is deterministic', () => {
@@ -495,20 +498,42 @@ describe('createChooserEnrichmentMiddleware handle-mode meta (HYPER-268 Layer 4)
   })
 })
 
-describe('buildChooserEnrichmentScript sign-up hide + another-account rebind', () => {
+describe('buildChooserEnrichmentScript sign-up, sign-out and another-account rebind', () => {
   it('reads the epds-auth-origin meta tag at runtime', () => {
     const script = buildChooserEnrichmentScript()
     expect(script).toContain('querySelector(\'meta[name="epds-auth-origin"]\')')
   })
 
-  it('hides upstream\'s "Sign up" button and marks it to stay idempotent', () => {
+  it('points "Need an account? / Sign up" at auth-service, or hides the pair', () => {
     const script = buildChooserEnrichmentScript()
-    // Matches by trimmed text content — idempotent via dataset.epdsHidden
-    // so the MutationObserver doesn't re-hide on every tick.
-    expect(script).toContain("text === 'Sign up'")
+    // The label and button are recognised together, by their upstream text
+    // in every locale (see chooser-enrichment-catalog.test.ts), so a label
+    // never stays up over a hidden button.
+    expect(script).toContain('function fixSignup(authOrigin)')
+    expect(script).toContain('inTexts(SIGNUP_TEXTS, trimmed(el))')
+    expect(script).toContain('inTexts(NEED_TEXTS, trimmed(label))')
+    // Where there is a flow to resume, the button goes to the same
+    // auth-service email form as "Another account", in capture phase.
+    expect(script).toContain('if (hasLabel && url) {')
+    expect(script).toContain('window.location.href = url;')
+    // Otherwise both are hidden (and the lone welcome-screen button too).
     expect(script).toContain("el.style.display = 'none'")
-    expect(script).toContain("el.setAttribute('aria-hidden', 'true'")
-    expect(script).toContain("el.dataset.epdsHidden = '1'")
+    expect(script).toContain("label.style.display = 'none'")
+    expect(script).toContain("el.setAttribute('aria-hidden', 'true')")
+    // Idempotent, so the MutationObserver does not thrash.
+    expect(script).toContain("el.dataset.epdsSignup = '1'")
+  })
+
+  it('adds a "Sign out" button under each account that calls the provider API', () => {
+    const script = buildChooserEnrichmentScript()
+    expect(script).toContain("'/@atproto/oauth-provider/~api'")
+    expect(script).toContain("API_PREFIX + '/sign-out'")
+    expect(script).toContain("var CSRF_COOKIE = 'csrf-token'")
+    expect(script).toContain("'x-csrf-token': readCookie(CSRF_COOKIE)")
+    expect(script).toContain('JSON.stringify({ did: did })')
+    expect(script).toContain("row.dataset.epdsSignout = '1'")
+    // With no account left, go to the auth-service email form.
+    expect(script).toContain('left.length === 0 && authOrigin')
   })
 
   it('rebinds the "Another account" button via capture-phase listener', () => {

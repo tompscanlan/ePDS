@@ -8,10 +8,13 @@
  * theirs, so we augment the chooser via response rewriting: inject a
  * post-hydration script that (a) appends each account's email alongside
  * the handle (email is already in `__deviceSessions` but not rendered),
- * (b) hides upstream's "Sign up" affordance (ePDS signup goes through
- * auth-service, not upstream), and (c) rebinds upstream's "Another
- * account" button to hard-navigate to auth-service's email form instead
- * of letting the upstream SPA swap to its stock sign-in form.
+ * (b) points upstream's "Need an account? / Sign up" block at
+ * auth-service's email form (ePDS signup goes through auth-service, not
+ * upstream), or hides it when there is no flow to resume, (c) rebinds
+ * upstream's "Another account" button to hard-navigate to auth-service's
+ * email form instead of letting the upstream SPA swap to its stock
+ * sign-in form, and (d) adds a "Sign out" button under each remembered
+ * account, which calls the provider's own sign-out API.
  *
  * The approach mirrors PR #9's CSS injection pattern for trusted-client
  * branding: intercept `/account*` HTML responses, inject a `<script>`
@@ -25,6 +28,54 @@ import type {
   ResolveClientMetadataOptions,
 } from '@certified-app/shared'
 import { resolveHandleMode, VALID_HANDLE_MODES } from '@certified-app/shared'
+
+/**
+ * The strings of the upstream account chooser (`@atproto/oauth-provider-ui`,
+ * its lingui catalogs) that the injected script has to recognise on the
+ * page, by locale: "Need an account?" (message 8DYiyg), the "Sign up"
+ * button under it (e-RpCP), and "Sign out" (MzTcmM), which the script reuses
+ * as the label of the control it adds to each account. The rendered markup
+ * carries no ids, so text is all there is to match; the test
+ * `chooser-enrichment-catalog.test.ts` reads the installed package's
+ * catalogs and fails when an upgrade adds or changes one of these.
+ */
+export const UPSTREAM_CHOOSER_TEXTS = {
+  needAccount: {
+    en: 'Need an account?',
+    es: '¿Necesitas una cuenta?',
+    fr: "Besoin d'un compte ?",
+    ja: 'アカウントを持っていませんか？',
+    ko: '계정이 필요하신가요?',
+    ro: 'Aveți nevoie de un cont?',
+    sv: 'Behöver du ett konto?',
+  },
+  signUp: {
+    en: 'Sign up',
+    es: 'Registrarse',
+    fr: 'Inscription',
+    ja: 'サインアップ',
+    ko: '가입',
+    ro: 'Înscrieți-vă',
+    sv: 'Registrera dig',
+  },
+  signOut: {
+    en: 'Sign out',
+    es: 'Sign out',
+    fr: 'Déconnecter',
+    ja: 'サインアウト',
+    ko: '로그아웃',
+    ro: 'Deconectare',
+    sv: 'Logga ut',
+  },
+} as const
+
+/** `JSON.stringify` that is safe to inline in a script and in ASCII. */
+function asciiJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll(
+    /[\u0080-\uffff]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+  )
+}
 
 /**
  * Build the post-hydration enrichment script injected into `/account*`
@@ -136,7 +187,7 @@ export function buildChooserEnrichmentScript(): string {
   // Enrich each visible account row with its email. Runs repeatedly
   // via a MutationObserver because the SPA hydrates/re-renders after
   // initial HTML delivery.
-  function enrich() {
+  function enrich(authOrigin) {
     if (!captured || !Array.isArray(captured)) return;
     var handleMode = readHandleMode();
     var hideHandle = handleMode === 'random';
@@ -147,8 +198,9 @@ export function buildChooserEnrichmentScript(): string {
       if (!a) return;
       var handle = a.handle || a.preferred_username;
       var did = a.did || a.sub;
-      if (handle) byHandle[handle] = a.email || '';
-      if (did) byDid[did] = a.email || '';
+      var info = { email: a.email || '', did: did || '' };
+      if (handle) byHandle[handle] = info;
+      if (did) byDid[did] = info;
     });
 
     // Find the deepest element whose own text content contains a known
@@ -172,16 +224,18 @@ export function buildChooserEnrichmentScript(): string {
         if (c.nodeType === Node.TEXT_NODE) own += c.data;
       }
       if (!own) continue;
-      var email = '';
+      var found = null;
       for (var handle in byHandle) {
-        if (own.indexOf(handle) >= 0) { email = byHandle[handle]; break; }
+        if (own.indexOf(handle) >= 0) { found = byHandle[handle]; break; }
       }
-      if (!email) {
+      if (!found) {
         for (var did in byDid) {
-          if (own.indexOf(did) >= 0) { email = byDid[did]; break; }
+          if (own.indexOf(did) >= 0) { found = byDid[did]; break; }
         }
       }
-      if (email) matches.push({ el: node, email: email });
+      if (found && found.email) {
+        matches.push({ el: node, email: found.email, did: found.did });
+      }
     }
     matches.forEach(function(m) {
       // Upstream wraps the handle span in a flex-row container:
@@ -205,6 +259,8 @@ export function buildChooserEnrichmentScript(): string {
       label.style.cssText =
         'min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
       label.textContent = ' ' + m.email;
+      var row = m.el.closest ? m.el.closest('button, [role="button"]') : null;
+      addSignOut(row, m.did, m.email, authOrigin);
       if (m.el.dataset) m.el.dataset.epdsEnriched = '1';
       m.el.classList.add('epds-handle-label');
       var wrap = m.el.parentElement;
@@ -236,31 +292,117 @@ export function buildChooserEnrichmentScript(): string {
     });
   }
 
-  // Hide upstream's "Sign up" affordance on the chooser. ePDS does not
-  // route signups through upstream (account creation goes through
-  // auth-service's OTP flow), so upstream's button leads to a crash in
-  // its compiled bundle. Match by exact text content; the button lives
-  // inside #root alongside the chooser list. Idempotent via
-  // dataset.epdsHidden so the MutationObserver doesn't thrash.
-  //
-  // NOTE: oauth-provider-ui 0.8 dropped the "Sign up" button from the
-  // account-selector page (no "Sign up"/"Create account" string in the
-  // account-page bundle), so this is currently a no-op. Kept as a cheap
-  // guard in case a signup affordance returns to the chooser upstream.
-  function hideSignup() {
+  // Upstream's own strings, by locale (see UPSTREAM_CHOOSER_TEXTS).
+  var NEED_TEXTS = ${asciiJson(UPSTREAM_CHOOSER_TEXTS.needAccount)};
+  var SIGNUP_TEXTS = ${asciiJson(UPSTREAM_CHOOSER_TEXTS.signUp)};
+  var SIGNOUT_TEXTS = ${asciiJson(UPSTREAM_CHOOSER_TEXTS.signOut)};
+  function inTexts(map, text) {
+    for (var k in map) { if (map[k] === text) return true; }
+    return false;
+  }
+  function trimmed(el) { return (el.textContent || '').trim(); }
+
+  // The chooser's "Need an account? [Sign up]" block. Upstream's Sign up
+  // leads to its own account-creation wizard, which ePDS does not use
+  // (accounts are created through auth-service's email code), and the
+  // bundle crashes there. So where there is an OAuth flow to resume the
+  // button is rebound to the same auth-service email form as "Another
+  // account" (a new email gets an account there), and the label stays with
+  // it. Without one (standalone /account, or no auth origin configured)
+  // there is nowhere to send the person, so the label and the button are
+  // both hidden: a label with nothing under it leads nowhere. A lone
+  // "Sign up" button (the welcome screen has one) is hidden too.
+  // Idempotent via dataset.epdsSignup.
+  function fixSignup(authOrigin) {
     var root = document.getElementById('root');
     if (!root) return;
-    var candidates = root.querySelectorAll('button, a');
+    var url = authOrigin ? buildAnotherAccountUrl(authOrigin) : '';
+    var candidates = root.querySelectorAll('button, a, [role="button"]');
     for (var i = 0; i < candidates.length; i++) {
       var el = candidates[i];
-      if (el.dataset && el.dataset.epdsHidden) continue;
-      var text = (el.textContent || '').trim();
-      if (text === 'Sign up') {
+      if (el.dataset && el.dataset.epdsSignup) continue;
+      if (!inTexts(SIGNUP_TEXTS, trimmed(el))) continue;
+      var label = el.previousElementSibling;
+      var hasLabel = !!label && label.tagName === 'P' &&
+        inTexts(NEED_TEXTS, trimmed(label));
+      if (hasLabel && url) {
+        el.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.location.href = url;
+        }, true);
+      } else {
         el.style.display = 'none';
         el.setAttribute('aria-hidden', 'true');
-        if (el.dataset) el.dataset.epdsHidden = '1';
+        if (hasLabel) {
+          label.style.display = 'none';
+          label.setAttribute('aria-hidden', 'true');
+        }
+      }
+      if (el.dataset) el.dataset.epdsSignup = '1';
+    }
+  }
+
+  // Upstream's chooser has no way to forget a remembered account. Its API
+  // does: POST /@atproto/oauth-provider/~api/sign-out {did} removes the
+  // account from this browser's device (CSRF cookie echoed in a header, as
+  // the bundle's own client does). Add a small "Sign out" button under each
+  // account row that calls it, then show what is left: the chooser again,
+  // or the auth-service email form when no account remains.
+  var API_PREFIX = '/@atproto/oauth-provider/~api';
+  var CSRF_COOKIE = 'csrf-token';
+  var CSRF_HEADER = 'x-csrf-token';
+  function readCookie(name) {
+    var parts = (document.cookie || '').split('; ');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq > 0 && parts[i].slice(0, eq) === name) {
+        return decodeURIComponent(parts[i].slice(eq + 1));
       }
     }
+    return '';
+  }
+  function signOutLabel() {
+    var lang = ((document.documentElement && document.documentElement.lang) ||
+      navigator.language || 'en').toLowerCase();
+    return SIGNOUT_TEXTS[lang] || SIGNOUT_TEXTS[lang.split('-')[0]] ||
+      SIGNOUT_TEXTS.en;
+  }
+  function addSignOut(row, did, name, authOrigin) {
+    if (!row || !did || (row.dataset && row.dataset.epdsSignout)) return;
+    var host = row.parentElement;
+    if (!host) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'epds-signout';
+    btn.textContent = signOutLabel();
+    btn.setAttribute('aria-label', signOutLabel() + ' ' + name);
+    btn.style.cssText =
+      'align-self:flex-start;margin:-0.5rem 0 0 1rem;padding:0;border:0;' +
+      'background:none;color:inherit;opacity:.7;font:inherit;font-size:.875rem;' +
+      'text-decoration:underline;cursor:pointer;';
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      btn.disabled = true;
+      fetch(API_PREFIX + '/sign-out', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': readCookie(CSRF_COOKIE) },
+        body: JSON.stringify({ did: did }),
+      }).then(function (res) {
+        if (!res.ok) throw new Error('sign-out ' + res.status);
+        var left = (captured || []).filter(function (s) {
+          var a = s && s.account;
+          return a && (a.did || a.sub) !== did;
+        });
+        var next = left.length === 0 && authOrigin ? buildAnotherAccountUrl(authOrigin) : '';
+        if (next) window.location.href = next;
+        else window.location.reload();
+      }).catch(function () { btn.disabled = false; });
+    });
+    host.insertBefore(btn, row.nextSibling);
+    if (row.dataset) row.dataset.epdsSignout = '1';
   }
 
   // Rebind upstream's "Another account" button so clicking it hard-
@@ -330,8 +472,8 @@ export function buildChooserEnrichmentScript(): string {
   function start() {
     var authOrigin = readAuthOrigin();
     function tick() {
-      enrich();
-      hideSignup();
+      enrich(authOrigin);
+      fixSignup(authOrigin);
       rebindAnotherAccount(authOrigin);
     }
     tick();
