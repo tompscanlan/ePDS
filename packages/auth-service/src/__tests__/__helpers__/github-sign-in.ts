@@ -23,6 +23,15 @@ export interface GithubTestUser {
 
 const next: { user: GithubTestUser } = { user: { id: 1001, login: 'alice' } }
 
+/**
+ * The GitHub user the stubbed endpoints answer for from now on, for a test
+ * that gets the provider URL from the code under test instead of starting
+ * the sign-in itself.
+ */
+export function setGithubUser(user: GithubTestUser): void {
+  next.user = user
+}
+
 /** Every request the stubs saw, as `METHOD url`, for the test that asks. */
 export const githubRequests: string[] = []
 
@@ -100,6 +109,8 @@ export async function startGithub(
   opts: {
     user: GithubTestUser
     sessionCookie?: string
+    /** The browser's other cookies, sent with a sign-in (not a link). */
+    browserCookie?: string
     callbackURL?: string
     errorCallbackURL?: string
   },
@@ -113,7 +124,11 @@ export async function startGithub(
         headers: {
           'content-type': 'application/json',
           origin: 'https://auth.example',
-          ...(linking ? { cookie: opts.sessionCookie } : {}),
+          ...(linking
+            ? { cookie: opts.sessionCookie }
+            : opts.browserCookie
+              ? { cookie: opts.browserCookie }
+              : {}),
         },
         body: JSON.stringify({
           provider: 'github',
@@ -128,7 +143,7 @@ export async function startGithub(
   expect(res.status).toBe(200)
   const { url } = (await res.json()) as { url: string }
   const authorizationUrl = new URL(url)
-  next.user = opts.user
+  setGithubUser(opts.user)
   const cookie = [
     ...(opts.sessionCookie ? [opts.sessionCookie] : []),
     ...cookiePairs(res),

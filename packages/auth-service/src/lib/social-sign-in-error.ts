@@ -14,7 +14,10 @@
  * from the query string is reflected into the page.
  */
 
-import { CONNECT_ONLY_PROVIDERS } from './connect-only-providers.js'
+import {
+  CONNECT_ONLY_PROVIDERS,
+  connectOnlyProvider,
+} from './connect-only-providers.js'
 
 /** Query parameter that carries the error back to GET /oauth/authorize. */
 export const SOCIAL_ERROR_PARAM = 'epds_social_error'
@@ -46,21 +49,27 @@ export type SocialSignInErrorCode =
   | 'failed'
 
 // `name` is the provider's display name, or null when it is not known.
-const MESSAGES: Record<SocialSignInErrorCode, (name: string | null) => string> =
-  {
-    cancelled: () =>
-      'Sign-in was cancelled. You can try again, or sign in with your email instead.',
-    email_unverified: (name) =>
-      `${name ?? 'That account'} could not confirm that this email address is yours. Please sign in with a code sent to your email instead.`,
-    no_email: (name) =>
-      `${name ?? 'That account'} did not share an email address. Please sign in with your email instead.`,
-    not_connected: (name) => {
-      const subject = name ? `This ${name} account` : 'That account'
-      return `${subject} isn't connected to an account here yet. Sign in with your email once, then connect it in your account settings.`
-    },
-    failed: (name) =>
-      `Could not sign in with ${name ?? 'that account'}. Please try again, or sign in with your email instead.`,
-  }
+// `connectsNow` is whether the person can connect it in this visit, by
+// entering their email and a code (see lib/connect-intent.ts).
+const MESSAGES: Record<
+  SocialSignInErrorCode,
+  (name: string | null, connectsNow: boolean) => string
+> = {
+  cancelled: () =>
+    'Sign-in was cancelled. You can try again, or sign in with your email instead.',
+  email_unverified: (name) =>
+    `${name ?? 'That account'} could not confirm that this email address is yours. Please sign in with a code sent to your email instead.`,
+  no_email: (name) =>
+    `${name ?? 'That account'} did not share an email address. Please sign in with your email instead.`,
+  not_connected: (name, connectsNow) => {
+    const subject = name ? `This ${name} account` : 'That account'
+    return connectsNow
+      ? `${subject} isn't connected yet. Enter your email and we'll send you a code.`
+      : `${subject} isn't connected to an account here yet. Sign in with your email once, then connect it in your account settings.`
+  },
+  failed: (name) =>
+    `Could not sign in with ${name ?? 'that account'}. Please try again, or sign in with your email instead.`,
+}
 
 /**
  * Reduce an error code from better-auth's OAuth callback (or the provider,
@@ -72,9 +81,11 @@ const MESSAGES: Record<SocialSignInErrorCode, (name: string | null) => string> =
  * - `email_not_verified`: the user-creation guard in better-auth.ts
  *   (refuseUnverifiedUser) refused an email the provider did not prove.
  * - `email_not_found`: the provider returned no email address.
- * - `signup_disabled`: a provider that only signs in to accounts it was
- *   connected to (OpenStreetMap, see lib/openstreetmap.ts) is not
- *   connected to one yet.
+ * - `signup_disabled`: a connect-only provider (see
+ *   lib/connect-only-providers.ts) is not connected to an account yet.
+ *   Some can be connected in the same visit once the person has proved
+ *   their email by code (lib/connect-intent.ts); for the others the message
+ *   sends them to account settings.
  */
 export function socialSignInErrorCode(
   betterAuthError: unknown,
@@ -103,7 +114,10 @@ export function socialSignInErrorMessage(
   provider?: unknown,
 ): string | null {
   return typeof code === 'string' && Object.hasOwn(MESSAGES, code)
-    ? MESSAGES[code as SocialSignInErrorCode](providerName(provider))
+    ? MESSAGES[code as SocialSignInErrorCode](
+        providerName(provider),
+        connectOnlyProvider(provider)?.connectDuringSignIn === true,
+      )
     : null
 }
 

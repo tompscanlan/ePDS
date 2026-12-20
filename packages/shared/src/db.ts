@@ -38,6 +38,12 @@ export interface AuthFlowRow {
   clientId: string | null
   email: string | null
   handleMode: HandleMode | null
+  /**
+   * The social provider this sign-in is waiting to connect once the person
+   * has proved their email by code, or null. See
+   * {@link EpdsDb.setAuthFlowConnectProvider}.
+   */
+  connectProvider: string | null
   createdAt: number
   expiresAt: number
 }
@@ -194,6 +200,14 @@ export class EpdsDb {
       // better-auth OTP endpoints read it back via `useFlowEmail`.
       () => {
         this.db.exec(`ALTER TABLE auth_flow ADD COLUMN login_hint_email TEXT;`)
+      },
+
+      // v11: A pending "connect this provider after the email code" on the
+      // flow, set when a connect-only provider (GitHub) came back not yet
+      // connected to any account. Server-side and per flow, so it is bound
+      // to the browser that holds the flow cookie and goes with the row.
+      () => {
+        this.db.exec(`ALTER TABLE auth_flow ADD COLUMN connect_provider TEXT;`)
       },
     ]
 
@@ -469,11 +483,58 @@ export class EpdsDb {
     return row?.email ?? null
   }
 
+  /**
+   * Record that this flow's sign-in is waiting to connect `provider` once
+   * the person has proved their email by code (the connect-only provider's
+   * identity was not connected to any account when they came back from it).
+   * Replaces an earlier one. Returns false, writing nothing, for an unknown
+   * or expired flow.
+   *
+   * The intent names a provider only. It carries no identity from the
+   * provider: the identity that gets connected is the one the person proves
+   * at the provider in a new round trip after the code (see
+   * lib/connect-intent.ts). It lives on the flow row, so it expires with the
+   * flow and is deleted with it.
+   */
+  setAuthFlowConnectProvider(flowId: string, provider: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `UPDATE auth_flow SET connect_provider = ? WHERE flow_id = ? AND expires_at > ?`,
+        )
+        .run(provider, flowId, Date.now()).changes === 1
+    )
+  }
+
+  /**
+   * Take the pending connect off the flow: the provider it named, for
+   * exactly one caller, which then owns it; null when none is pending (or
+   * the flow is unknown or expired). Clearing it before acting on it means
+   * a failure cannot loop, and two requests at once cannot both act.
+   */
+  claimAuthFlowConnectProvider(flowId: string): string | null {
+    return this.db.transaction((): string | null => {
+      const row = this.db
+        .prepare(
+          `SELECT connect_provider as provider FROM auth_flow WHERE flow_id = ? AND expires_at > ?`,
+        )
+        .get(flowId, Date.now()) as { provider: string | null } | undefined
+      if (!row?.provider) return null
+      this.db
+        .prepare(
+          `UPDATE auth_flow SET connect_provider = NULL WHERE flow_id = ?`,
+        )
+        .run(flowId)
+      return row.provider
+    })()
+  }
+
   getAuthFlow(flowId: string): AuthFlowRow | undefined {
     return this.db
       .prepare(
         `SELECT flow_id as flowId, request_uri as requestUri, client_id as clientId,
-       email, handle_mode as handleMode, created_at as createdAt, expires_at as expiresAt
+       email, handle_mode as handleMode, connect_provider as connectProvider,
+       created_at as createdAt, expires_at as expiresAt
        FROM auth_flow WHERE flow_id = ? AND expires_at > ?`,
       )
       .get(flowId, Date.now()) as AuthFlowRow | undefined
@@ -484,7 +545,8 @@ export class EpdsDb {
     return this.db
       .prepare(
         `SELECT flow_id as flowId, request_uri as requestUri, client_id as clientId,
-       email, handle_mode as handleMode, created_at as createdAt, expires_at as expiresAt
+       email, handle_mode as handleMode, connect_provider as connectProvider,
+       created_at as createdAt, expires_at as expiresAt
        FROM auth_flow WHERE request_uri = ? AND expires_at > ?
        ORDER BY created_at DESC LIMIT 1`,
       )

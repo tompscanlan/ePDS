@@ -15,6 +15,11 @@
  *       the social buttons' errorCallbackURL) → back to the login page for
  *       this flow with a fixed message (lib/social-sign-in-error.ts)
  *   3. Get better-auth session → extract verified email
+ *   3a. A social sign-in that the provider's callback refused for lack of a
+ *       connected account left a pending connect on the flow (see
+ *       lib/connect-intent.ts); now that a session exists, take it off the
+ *       flow and send the browser back to the provider to prove the identity
+ *       it should connect. The return lands here again.
  *   3b. Session email not verified (a social sign-in whose provider did not
  *       vouch for it) → back to the login page; it neither creates an
  *       account nor signs into the one that owns the address
@@ -38,6 +43,12 @@ import { createAsyncRouter } from '../lib/async-router.js'
 import { asRequestString } from '../lib/validation.js'
 import type { AuthServiceContext } from '../context.js'
 import { cleanExit } from '../lib/clean-exit.js'
+import { configuredConnectOnlyProviders } from '../better-auth.js'
+import {
+  CONNECT_FAILED,
+  CONNECT_RETURN_PARAM,
+  startPendingConnect,
+} from '../lib/connect-intent.js'
 import { getDidByEmail } from '../lib/get-did-by-email.js'
 import { pingParRequest } from '../lib/ping-par-request.js'
 import { requireInternalEnv } from '../lib/require-internal-env.js'
@@ -251,11 +262,23 @@ export function createCompleteRouter(
       return
     }
 
+    // The return from a connect that did not complete (cancelled at the
+    // provider, or the identity belongs to another account) also comes back
+    // with ?error=, but the person has already proved their email by code:
+    // sign them in as usual, without the connection.
+    const connectFailed = req.query[CONNECT_RETURN_PARAM] === CONNECT_FAILED
+    if (connectFailed) {
+      logger.info(
+        { flowId, error: req.query.error },
+        'Connect did not complete: signing in without it',
+      )
+    }
+
     // Step 2b: a social sign-in that was cancelled or refused comes back
     // here via errorCallbackURL with ?error=<code>. Return to the login
     // page for this flow before reading any session: a session left in
     // this browser by an earlier sign-in must not be used instead.
-    if (req.query.error !== undefined) {
+    if (req.query.error !== undefined && !connectFailed) {
       const code = socialSignInErrorCode(req.query.error)
       logger.info(
         { flowId, error: req.query.error, code },
@@ -317,6 +340,24 @@ export function createCompleteRouter(
       )
       res.redirect(303, loginPageUrlWithError(flow, 'email_unverified'))
       return
+    }
+
+    // Step 3a: a pending connect on this flow. It only exists after a
+    // provider callback in this browser was refused for lack of a connected
+    // account, and it is taken off the flow before anything is started.
+    if (flow.connectProvider) {
+      const connect = await startPendingConnect({
+        auth,
+        db: ctx.db,
+        flowId,
+        headers: fromNodeHeaders(req.headers),
+        configured: configuredConnectOnlyProviders(),
+      })
+      if (connect) {
+        res.append('Set-Cookie', connect.cookies)
+        res.redirect(303, connect.url)
+        return
+      }
     }
 
     // Step 4: Check whether this is a new user (no PDS account for email).

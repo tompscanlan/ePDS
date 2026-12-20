@@ -28,6 +28,7 @@ import type { EmailSender } from './email/sender.js'
 import { flowEmailPlugin } from './lib/flow-email-plugin.js'
 import { getDidByEmail } from './lib/get-did-by-email.js'
 import { mapGoogleProfileToUser } from './lib/google-email-verified.js'
+import { recordRefusedSignIn } from './lib/connect-intent.js'
 import {
   CONNECT_ONLY_PROVIDERS,
   type ConnectOnlyProvider,
@@ -476,6 +477,18 @@ export function createBetterAuth(
             ctx.path,
             logger,
           )
+        }
+        // A connect-only provider's callback that found no connected
+        // account: note on this browser's auth flow that it is waiting to be
+        // connected after the email code (lib/connect-intent.ts).
+        if (ctx.path === '/callback/:id') {
+          recordRefusedSignIn({
+            db,
+            flowId: ctx.getCookie(AUTH_FLOW_COOKIE),
+            providerId: ctx.params?.id,
+            returned: ctx.context.returned,
+            configured: configuredConnectOnlyProviders(),
+          })
         }
         return Promise.resolve()
       }),

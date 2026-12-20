@@ -99,6 +99,23 @@ describe('GET /oauth/authorize with epds_social_error', () => {
     expect(flashOnLoad(html)).toBe(message)
   })
 
+  it('tells an unconnected GitHub user to enter an email and get a code', async () => {
+    const res = await fetch(
+      `${app.baseUrl}/oauth/authorize?request_uri=urn:ietf:params:oauth:request_uri:social` +
+        `&client_id=${encodeURIComponent('https://app.example.com')}` +
+        '&epds_social_error=not_connected&epds_social_provider=github',
+      { redirect: 'manual' },
+    )
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    const message =
+      "This GitHub account isn't connected yet. Enter your email and we'll send you a code."
+    expect(flashOnLoad(html)).toBe(message)
+    // The email step, with the field focused for typing.
+    expect(html).toContain('var initialStep = "email";')
+    expect(html).toMatch(/<input type="email" id="email"[^>]*\bautofocus/)
+  })
+
   it('shows nothing for an unknown code, and never reflects it', async () => {
     const html = await loginPage('<b>owned</b>')
     expect(html).toContain('var initialError = "";')

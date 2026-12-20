@@ -52,6 +52,12 @@ describe('socialSignInErrorMessage', () => {
     )
   })
 
+  it('tells an unconnected GitHub user to enter an email and get a code', () => {
+    expect(socialSignInErrorMessage('not_connected', 'github')).toBe(
+      "This GitHub account isn't connected yet. Enter your email and we'll send you a code.",
+    )
+  })
+
   it('tells an unconnected OpenStreetMap user how to connect it', () => {
     expect(socialSignInErrorMessage('not_connected', 'openstreetmap')).toBe(
       "This OpenStreetMap account isn't connected to an account here yet. Sign in with your email once, then connect it in your account settings.",

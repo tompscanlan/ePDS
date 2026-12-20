@@ -351,3 +351,103 @@ describe('Migration: v9 is a no-op (client_logins preserved)', () => {
     expect(row.version).toBeGreaterThanOrEqual(9)
   })
 })
+
+describe('auth_flow pending connect (v11)', () => {
+  function createFlow(flowId: string, expiresAt = Date.now() + 600_000): void {
+    db.createAuthFlow({
+      flowId,
+      requestUri: `urn:ietf:params:oauth:request_uri:${flowId}`,
+      clientId: null,
+      expiresAt,
+    })
+  }
+
+  it('starts with none, and shows the provider on the flow row once set', () => {
+    createFlow('c-set')
+    expect(db.getAuthFlow('c-set')?.connectProvider).toBeNull()
+
+    expect(db.setAuthFlowConnectProvider('c-set', 'github')).toBe(true)
+    expect(db.getAuthFlow('c-set')?.connectProvider).toBe('github')
+    expect(
+      db.getAuthFlowByRequestUri('urn:ietf:params:oauth:request_uri:c-set')
+        ?.connectProvider,
+    ).toBe('github')
+  })
+
+  it('writes nothing for an unknown or expired flow', () => {
+    createFlow('c-expired', Date.now() - 1000)
+    expect(db.setAuthFlowConnectProvider('nobody', 'github')).toBe(false)
+    expect(db.setAuthFlowConnectProvider('c-expired', 'github')).toBe(false)
+    expect(db.claimAuthFlowConnectProvider('c-expired')).toBeNull()
+  })
+
+  it('is claimed once: the first claim gets the provider, later ones nothing', () => {
+    createFlow('c-claim')
+    expect(db.claimAuthFlowConnectProvider('c-claim')).toBeNull()
+
+    db.setAuthFlowConnectProvider('c-claim', 'github')
+    expect(db.claimAuthFlowConnectProvider('c-claim')).toBe('github')
+    expect(db.claimAuthFlowConnectProvider('c-claim')).toBeNull()
+    expect(db.getAuthFlow('c-claim')?.connectProvider).toBeNull()
+  })
+
+  it('stops being claimable when the flow expires, and goes with the row', () => {
+    createFlow('c-lapse', Date.now() + 50)
+    db.setAuthFlowConnectProvider('c-lapse', 'github')
+    // Move the flow's expiry into the past, as the clock would.
+    db['db']
+      .prepare('UPDATE auth_flow SET expires_at = ? WHERE flow_id = ?')
+      .run(Date.now() - 1, 'c-lapse')
+    expect(db.claimAuthFlowConnectProvider('c-lapse')).toBeNull()
+    expect(db.getAuthFlow('c-lapse')).toBeUndefined()
+
+    createFlow('c-delete')
+    db.setAuthFlowConnectProvider('c-delete', 'github')
+    db.deleteAuthFlow('c-delete')
+    expect(db.claimAuthFlowConnectProvider('c-delete')).toBeNull()
+  })
+
+  it('is per flow', () => {
+    createFlow('c-a')
+    createFlow('c-b')
+    db.setAuthFlowConnectProvider('c-a', 'github')
+    expect(db.claimAuthFlowConnectProvider('c-b')).toBeNull()
+    expect(db.claimAuthFlowConnectProvider('c-a')).toBe('github')
+  })
+
+  it('upgrades a v10 database in place and keeps existing flows', () => {
+    const legacyPath = path.join(
+      os.tmpdir(),
+      `epds-legacy-${Date.now()}-${Math.random().toString(36).slice(2)}.sqlite`,
+    )
+    const legacy = new Database(legacyPath)
+    legacy.exec(`
+      CREATE TABLE schema_version (version INTEGER NOT NULL);
+      INSERT INTO schema_version (version) VALUES (10);
+      CREATE TABLE auth_flow (
+        flow_id TEXT PRIMARY KEY, request_uri TEXT NOT NULL, client_id TEXT,
+        email TEXT, handle_mode TEXT, login_hint_email TEXT,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+      );
+      INSERT INTO auth_flow (flow_id, request_uri, created_at, expires_at)
+        VALUES ('legacy-flow', 'urn:legacy', 1, ${Date.now() + 600_000});
+    `)
+    legacy.close()
+
+    const upgraded = new EpdsDb(legacyPath)
+    try {
+      expect(upgraded.getAuthFlow('legacy-flow')?.connectProvider).toBeNull()
+      expect(upgraded.setAuthFlowConnectProvider('legacy-flow', 'github')).toBe(
+        true,
+      )
+      expect(upgraded.claimAuthFlowConnectProvider('legacy-flow')).toBe(
+        'github',
+      )
+    } finally {
+      upgraded.close()
+      for (const suffix of ['', '-wal', '-shm']) {
+        fs.rmSync(legacyPath + suffix, { force: true })
+      }
+    }
+  })
+})

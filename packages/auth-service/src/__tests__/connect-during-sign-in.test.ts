@@ -1,0 +1,662 @@
+/**
+ * Connecting GitHub during sign-in, end to end: the production better-auth
+ * instance (createBetterAuth) with a real EpdsDb, the real /auth/complete
+ * router on an ephemeral Express server, GitHub's endpoints stubbed, and
+ * each person's browser modelled as a cookie jar.
+ *
+ * A first GitHub click finds no connected account and creates nothing. The
+ * person enters an email, proves it with a code, and GitHub is connected to
+ * that account in the same visit by a second round trip to GitHub. What is
+ * pinned here:
+ *
+ * - nothing is created or signed in by the unconnected click;
+ * - a GitHub email equal to a member's does not sign in or link;
+ * - the pending connect lives on the browser's auth flow, is written only by
+ *   a real provider callback, runs once, and expires with the flow;
+ * - it is dropped for an account that already has a GitHub connected, and
+ *   a GitHub identity that belongs to another account is not moved;
+ * - the identity that gets connected is the one the finishing browser
+ *   proves at GitHub, whoever started the flow.
+ */
+import type { AddressInfo } from 'node:net'
+import cookieParser from 'cookie-parser'
+import express from 'express'
+import { getMigrations } from 'better-auth/db/migration'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EpdsDb } from '@certified-app/shared'
+import { createBetterAuth } from '../better-auth.js'
+import type { AuthServiceContext } from '../context.js'
+import type { EmailSender } from '../email/sender.js'
+import { createCompleteRouter } from '../routes/complete.js'
+import {
+  GITHUB_TEST_ENV,
+  githubCallback,
+  setGithubUser,
+  startGithub,
+  stubGithub,
+  type GithubTestUser,
+} from './__helpers__/github-sign-in.js'
+
+const mocks = vi.hoisted(() => ({
+  getDidByEmail: vi.fn(),
+  cleanExit: vi.fn(),
+}))
+
+vi.mock('../lib/get-did-by-email.js', () => ({
+  getDidByEmail: mocks.getDidByEmail,
+}))
+vi.mock('../lib/clean-exit.js', () => ({ cleanExit: mocks.cleanExit }))
+vi.mock('../lib/ping-par-request.js', () => ({
+  pingParRequest: vi.fn(() => Promise.resolve({ ok: true })),
+}))
+vi.mock('../lib/resolve-recovery-email.js', () => ({
+  resolveRecoveryEmail: vi.fn(() => Promise.resolve(null)),
+}))
+
+const FLOW_COOKIE = 'epds_auth_flow'
+const REQUEST_URI = 'urn:ietf:params:oauth:request_uri:req-1'
+const CLIENT_ID = 'https://app.example/client.json'
+const realFetch = globalThis.fetch.bind(globalThis)
+
+const ALICE_GH: GithubTestUser = { id: 583231, login: 'alice-gh' }
+
+/** The last email code sent to each address. */
+const codes = new Map<string, string>()
+const emailSender = {
+  sendOtpCode: vi.fn((opts: { to: string; code: string }) => {
+    codes.set(opts.to, opts.code)
+    return Promise.resolve()
+  }),
+} as unknown as EmailSender
+
+/** One person's browser: a cookie jar, as far as these routes can tell. */
+class Browser {
+  private jar = new Map<string, string>()
+
+  get cookie(): string {
+    return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ')
+  }
+
+  set(name: string, value: string): void {
+    this.jar.set(name, value)
+  }
+
+  has(name: string): boolean {
+    return this.jar.has(name)
+  }
+
+  /** Keep the cookies a response sets; drop the ones it expires. */
+  absorb(headers: Headers | string[]): void {
+    const lines = Array.isArray(headers) ? headers : headers.getSetCookie()
+    for (const line of lines) {
+      const [pair, ...attrs] = line.split(';').map((p) => p.trim())
+      const eq = pair.indexOf('=')
+      const name = pair.slice(0, eq)
+      const value = pair.slice(eq + 1)
+      const gone =
+        value === '' || attrs.some((a) => a.toLowerCase() === 'max-age=0')
+      if (gone) this.jar.delete(name)
+      else this.jar.set(name, value)
+    }
+  }
+}
+
+let db: EpdsDb
+let auth: Awaited<ReturnType<typeof makeAuth>>
+let baseUrl: string
+let closeServer: () => Promise<void>
+
+async function makeAuth() {
+  const instance = createBetterAuth(emailSender, db, 6)
+  const { runMigrations } = await getMigrations(instance.options)
+  await runMigrations()
+  return instance
+}
+
+beforeEach(async () => {
+  vi.stubEnv('DB_LOCATION', ':memory:')
+  vi.stubEnv('AUTH_HOSTNAME', 'auth.example')
+  vi.stubEnv('AUTH_SESSION_SECRET', 'test-secret-test-secret-test-secret')
+  vi.stubEnv('PDS_INTERNAL_URL', 'http://pds.internal') // NOSONAR test-only internal mocked URL
+  vi.stubEnv('EPDS_INTERNAL_SECRET', 'test-internal-secret')
+  for (const [key, value] of Object.entries(GITHUB_TEST_ENV)) {
+    vi.stubEnv(key, value)
+  }
+  stubGithub()
+  mocks.getDidByEmail.mockReset()
+  mocks.getDidByEmail.mockResolvedValue(null)
+  mocks.cleanExit.mockReset()
+  mocks.cleanExit.mockImplementation(({ res }: { res: express.Response }) => {
+    res.status(500).send('exit')
+    return Promise.resolve()
+  })
+
+  db = new EpdsDb(':memory:')
+  auth = await makeAuth()
+
+  const ctx = {
+    config: {
+      pdsPublicUrl: 'https://pds.example',
+      pdsHostname: 'pds.example',
+      handleDomain: 'pds.example',
+      epdsCallbackSecret: 'test-callback-secret',
+      trustedClients: [],
+    },
+    db,
+  } as unknown as AuthServiceContext
+  const app = express()
+  app.use(cookieParser())
+  app.use(createCompleteRouter(ctx, auth))
+  const server = app.listen(0)
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.once('listening', () => {
+      resolve()
+    })
+  })
+  server.unref()
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  closeServer = () =>
+    new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve()
+      })
+    })
+})
+
+afterEach(async () => {
+  await closeServer()
+  db.close()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  codes.clear()
+})
+
+/** A browser that opened /oauth/authorize: it holds a new auth flow. */
+function openAuthorize(
+  flowId: string,
+  requestUri = REQUEST_URI,
+  expiresAt = Date.now() + 3_600_000,
+): Browser {
+  db.createAuthFlow({ flowId, requestUri, clientId: CLIENT_ID, expiresAt })
+  const browser = new Browser()
+  browser.set(FLOW_COOKIE, flowId)
+  return browser
+}
+
+/** GET /auth/complete in `browser`, not following the redirect. */
+async function complete(browser: Browser, query = '') {
+  const res = await realFetch(`${baseUrl}/auth/complete${query}`, {
+    redirect: 'manual',
+    headers: { cookie: browser.cookie },
+  })
+  browser.absorb(res.headers)
+  return { status: res.status, location: res.headers.get('location') }
+}
+
+/** The login page's GitHub button, then GitHub returning to the callback. */
+async function clickGithub(browser: Browser, user: GithubTestUser) {
+  const started = await startGithub(auth, {
+    user,
+    browserCookie: browser.cookie,
+    errorCallbackURL: '/auth/complete?epds_social_provider=github',
+  })
+  // The state cookie better-auth set for this start.
+  for (const pair of started.cookie.split('; ').filter(Boolean)) {
+    browser.absorb([pair])
+  }
+  const result = await githubCallback(auth, {
+    state: started.state,
+    cookie: browser.cookie,
+  })
+  browser.absorb(result.cookie.split('; ').filter(Boolean))
+  return result.location
+}
+
+/** Prove `email` with a code, as the login page's code step does. */
+async function signInWithCode(browser: Browser, email: string) {
+  await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })
+  const otp = codes.get(email)
+  if (!otp) throw new Error(`no code was sent to ${email}`)
+  const { headers } = await auth.api.signInEmailOTP({
+    body: { email, otp },
+    returnHeaders: true,
+  })
+  browser.absorb(headers)
+}
+
+/** The GitHub round trip /auth/complete sent the browser on, answered as `user`. */
+async function followToGithub(
+  browser: Browser,
+  location: string | null,
+  user: GithubTestUser,
+) {
+  expect(location).toMatch(/^https:\/\/github\.com\/login\/oauth\/authorize\?/)
+  const state = new URL(location ?? '').searchParams.get('state') ?? ''
+  setGithubUser(user)
+  const result = await githubCallback(auth, { state, cookie: browser.cookie })
+  browser.absorb(result.cookie.split('; ').filter(Boolean))
+  return result.location
+}
+
+async function users() {
+  const { internalAdapter } = await auth.$context
+  return internalAdapter.listUsers()
+}
+
+async function githubAccountsOf(email: string) {
+  const { internalAdapter } = await auth.$context
+  const found = await internalAdapter.findUserByEmail(email, {
+    includeAccounts: true,
+  })
+  return (found?.accounts ?? [])
+    .filter((a) => a.providerId === 'github')
+    .map((a) => a.accountId)
+}
+
+async function sessionEmail(browser: Browser) {
+  const session = await auth.api.getSession({
+    headers: { cookie: browser.cookie },
+  })
+  return session?.user.email ?? null
+}
+
+describe('an unconnected GitHub click', () => {
+  it('creates no user and no session, and goes back to the login page', async () => {
+    const browser = openAuthorize('flow-1')
+    const returned = await clickGithub(browser, ALICE_GH)
+    expect(returned).toBe(
+      '/auth/complete?epds_social_provider=github&error=signup_disabled',
+    )
+    expect(await users()).toEqual([])
+    expect(await sessionEmail(browser)).toBeNull()
+
+    const back = await complete(
+      browser,
+      '?epds_social_provider=github&error=signup_disabled',
+    )
+    expect(back.status).toBe(303)
+    const url = new URL(back.location ?? '', 'https://auth.example')
+    expect(url.pathname).toBe('/oauth/authorize')
+    expect(url.searchParams.get('request_uri')).toBe(REQUEST_URI)
+    expect(url.searchParams.get('epds_social_error')).toBe('not_connected')
+    expect(url.searchParams.get('epds_social_provider')).toBe('github')
+
+    // Still no session: /auth/complete bounces to sign in.
+    const again = await complete(browser)
+    expect(new URL(again.location ?? '', 'https://auth.example').pathname).toBe(
+      '/oauth/authorize',
+    )
+    expect(await users()).toEqual([])
+  })
+
+  it('notes the pending connect on this browser’s flow, and names nothing else', async () => {
+    const browser = openAuthorize('flow-1')
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBeNull()
+    await clickGithub(browser, ALICE_GH)
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBe('github')
+    // The row holds the provider's name, not who was found at GitHub.
+    expect(JSON.stringify(db.getAuthFlow('flow-1'))).not.toContain('583231')
+    expect(JSON.stringify(db.getAuthFlow('flow-1'))).not.toContain('alice-gh')
+  })
+
+  it('does not sign in or link to a member whose email GitHub reports as verified', async () => {
+    const member = new Browser()
+    await signInWithCode(member, 'alice@example.com')
+    const memberAccounts = await githubAccountsOf('alice@example.com')
+
+    const stranger = openAuthorize(
+      'flow-2',
+      'urn:ietf:params:oauth:request_uri:2',
+    )
+    const returned = await clickGithub(stranger, {
+      id: 999,
+      login: 'not-alice',
+      email: 'alice@example.com',
+      emails: [{ email: 'alice@example.com', primary: true, verified: true }],
+    })
+    expect(returned).toContain('error=signup_disabled')
+    expect(await sessionEmail(stranger)).toBeNull()
+    expect(await users()).toHaveLength(1)
+    expect(await githubAccountsOf('alice@example.com')).toEqual(memberAccounts)
+
+    // The stranger can still prove an address of their own, and GitHub 999
+    // is then theirs: never the member's.
+    await complete(
+      stranger,
+      '?epds_social_provider=github&error=signup_disabled',
+    )
+    await signInWithCode(stranger, 'mallory@example.com')
+    const hop = await complete(stranger)
+    await followToGithub(stranger, hop.location, {
+      id: 999,
+      login: 'not-alice',
+      email: 'alice@example.com',
+    })
+    expect(await githubAccountsOf('mallory@example.com')).toEqual(['999'])
+    expect(await githubAccountsOf('alice@example.com')).toEqual([])
+  })
+})
+
+describe('connecting after the email code', () => {
+  it('connects GitHub to a brand-new account in the same visit, then the handle step', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await complete(
+      browser,
+      '?epds_social_provider=github&error=signup_disabled',
+    )
+
+    await signInWithCode(browser, 'alice@example.com')
+    const toGithub = await complete(browser)
+    expect(toGithub.status).toBe(303)
+    // Taken off the flow before anything starts: it cannot run twice.
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBeNull()
+
+    const returned = await followToGithub(browser, toGithub.location, ALICE_GH)
+    expect(returned).toBe('/auth/complete')
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+
+    // No PDS account yet: the normal handle step follows.
+    const next = await complete(browser)
+    expect(next.location).toBe('/auth/choose-handle')
+    expect(await users()).toHaveLength(1)
+  })
+
+  it('connects it for an existing member, who finishes signed in to the app', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await complete(
+      browser,
+      '?epds_social_provider=github&error=signup_disabled',
+    )
+    await signInWithCode(browser, 'alice@example.com')
+    const toGithub = await complete(browser)
+    await followToGithub(browser, toGithub.location, ALICE_GH)
+
+    const done = await complete(browser)
+    const url = new URL(done.location ?? '')
+    expect(url.origin + url.pathname).toBe(
+      'https://pds.example/oauth/epds-callback',
+    )
+    expect(url.searchParams.get('email')).toBe('alice@example.com')
+    expect(url.searchParams.get('new_account')).toBe('0')
+    expect(url.searchParams.get('request_uri')).toBe(REQUEST_URI)
+    expect(db.getAuthFlow('flow-1')).toBeUndefined()
+  })
+
+  it('then signs in with one click, to the same account and without a code', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    const first = openAuthorize('flow-1')
+    await clickGithub(first, ALICE_GH)
+    await complete(first, '?epds_social_provider=github&error=signup_disabled')
+    await signInWithCode(first, 'alice@example.com')
+    await followToGithub(first, (await complete(first)).location, ALICE_GH)
+    await complete(first)
+
+    // Another visit, in a browser with no session, and a changed username.
+    const later = openAuthorize('flow-2', 'urn:ietf:params:oauth:request_uri:2')
+    const returned = await clickGithub(later, { ...ALICE_GH, login: 'renamed' })
+    expect(returned).toBe('/auth/complete')
+    const done = await complete(later)
+    const url = new URL(done.location ?? '')
+    expect(url.pathname).toBe('/oauth/epds-callback')
+    expect(url.searchParams.get('email')).toBe('alice@example.com')
+    expect(url.searchParams.get('request_uri')).toBe(
+      'urn:ietf:params:oauth:request_uri:2',
+    )
+    expect(await users()).toHaveLength(1)
+  })
+
+  it('does not take GitHub’s own idea of the email for the account', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:bob')
+    const browser = openAuthorize('flow-1')
+    // GitHub reports a different, verified address; the code proves bob's.
+    const github: GithubTestUser = {
+      id: 42,
+      login: 'bob-gh',
+      email: 'someone-else@example.net',
+      emails: [
+        { email: 'someone-else@example.net', primary: true, verified: true },
+      ],
+    }
+    await clickGithub(browser, github)
+    await complete(
+      browser,
+      '?epds_social_provider=github&error=signup_disabled',
+    )
+    await signInWithCode(browser, 'bob@example.com')
+    await followToGithub(browser, (await complete(browser)).location, github)
+    const done = await complete(browser)
+    expect(new URL(done.location ?? '').searchParams.get('email')).toBe(
+      'bob@example.com',
+    )
+    expect(await githubAccountsOf('bob@example.com')).toEqual(['42'])
+    expect((await users()).map((u) => u.email)).toEqual(['bob@example.com'])
+  })
+})
+
+describe('the pending connect belongs to the browser’s flow', () => {
+  it('is not set by a URL: a crafted error return changes nothing', async () => {
+    const browser = openAuthorize('flow-1')
+    await complete(
+      browser,
+      '?epds_social_provider=github&error=signup_disabled',
+    )
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBeNull()
+
+    await signInWithCode(browser, 'alice@example.com')
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    const done = await complete(browser)
+    // Straight on to the app: no round trip to GitHub.
+    expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+  })
+
+  it('is not set by a provider callback in a browser that holds no flow', async () => {
+    const owner = openAuthorize('flow-1')
+    const elsewhere = new Browser()
+    expect(await clickGithub(elsewhere, ALICE_GH)).toContain(
+      'error=signup_disabled',
+    )
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBeNull()
+    expect(owner.has(FLOW_COOKIE)).toBe(true)
+  })
+
+  it('is not set for a flow that has expired', async () => {
+    const browser = openAuthorize('flow-1', REQUEST_URI, Date.now() - 1000)
+    await clickGithub(browser, ALICE_GH)
+    expect(db.claimAuthFlowConnectProvider('flow-1')).toBeNull()
+  })
+
+  it('expires with the flow: no connect starts once it has lapsed', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBe('github')
+    await signInWithCode(browser, 'alice@example.com')
+
+    const link = vi.spyOn(auth.api, 'linkSocialAccount')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 2 * 3_600_000)
+    const done = await complete(browser)
+
+    expect(done.status).toBe(500)
+    expect(mocks.cleanExit).toHaveBeenCalled()
+    expect(link).not.toHaveBeenCalled()
+    expect(await githubAccountsOf('alice@example.com')).toEqual([])
+  })
+
+  it('is not acted on in another browser: no flow cookie, no connect', async () => {
+    const owner = openAuthorize('flow-1')
+    await clickGithub(owner, ALICE_GH)
+
+    const other = new Browser()
+    await signInWithCode(other, 'carol@example.com')
+    const link = vi.spyOn(auth.api, 'linkSocialAccount')
+    const done = await complete(other)
+
+    expect(done.status).toBe(500)
+    expect(link).not.toHaveBeenCalled()
+    // The owner's flow still waits for the owner.
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBe('github')
+  })
+
+  it('runs once: a repeated /auth/complete does not send the browser to GitHub again', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    const first = await complete(browser)
+    expect(first.location).toMatch(/^https:\/\/github\.com\//)
+    const second = await complete(browser)
+    expect(second.location).toBe('/auth/choose-handle')
+  })
+})
+
+describe('when the connect cannot go ahead', () => {
+  it('drops it for an account that already has a different GitHub connected', async () => {
+    mocks.getDidByEmail.mockResolvedValue('did:plc:alice')
+    const first = openAuthorize('flow-1')
+    await clickGithub(first, ALICE_GH)
+    await signInWithCode(first, 'alice@example.com')
+    await followToGithub(first, (await complete(first)).location, ALICE_GH)
+    await complete(first)
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+
+    // Alice's other GitHub account is not connected to anything.
+    const second = openAuthorize(
+      'flow-2',
+      'urn:ietf:params:oauth:request_uri:2',
+    )
+    await clickGithub(second, { id: 777, login: 'alice-work' })
+    expect(db.getAuthFlow('flow-2')?.connectProvider).toBe('github')
+    await signInWithCode(second, 'alice@example.com')
+    const done = await complete(second)
+
+    expect(new URL(done.location ?? '').pathname).toBe('/oauth/epds-callback')
+    expect(db.getAuthFlow('flow-2')).toBeUndefined()
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+  })
+
+  it('drops it when listing the account’s connections fails', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    vi.spyOn(auth.api, 'listUserAccounts').mockRejectedValueOnce(
+      new Error('db down'),
+    )
+    const link = vi.spyOn(auth.api, 'linkSocialAccount')
+    const done = await complete(browser)
+    expect(done.location).toBe('/auth/choose-handle')
+    expect(link).not.toHaveBeenCalled()
+  })
+
+  it('does not move a GitHub identity that belongs to another account, and signs in anyway', async () => {
+    const owner = new Browser()
+    await signInWithCode(owner, 'alice@example.com')
+    const link = await startGithub(auth, {
+      user: ALICE_GH,
+      sessionCookie: owner.cookie,
+    })
+    await githubCallback(auth, link)
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+
+    // Carol clicks GitHub as an unconnected identity, proves her email, and
+    // at the second round trip GitHub answers as Alice's identity.
+    const carol = openAuthorize('flow-1')
+    await clickGithub(carol, { id: 999, login: 'carol-gh' })
+    await signInWithCode(carol, 'carol@example.com')
+    const toGithub = await complete(carol)
+    const returned = await followToGithub(carol, toGithub.location, ALICE_GH)
+    expect(returned).toMatch(
+      /^\/auth\/complete\?epds_connect=failed&error=account_already_linked/,
+    )
+
+    // That return signs Carol in; it neither errors nor connects.
+    const done = await complete(carol, returned?.slice('/auth/complete'.length))
+    expect(done.location).toBe('/auth/choose-handle')
+    expect(await githubAccountsOf('carol@example.com')).toEqual([])
+    expect(await githubAccountsOf('alice@example.com')).toEqual(['583231'])
+    // And does not try again.
+    expect((await complete(carol)).location).toBe('/auth/choose-handle')
+  })
+
+  it('signs in anyway when GitHub is cancelled on the second round trip', async () => {
+    const browser = openAuthorize('flow-1')
+    await clickGithub(browser, ALICE_GH)
+    await signInWithCode(browser, 'alice@example.com')
+    const toGithub = await complete(browser)
+    expect(toGithub.location).toMatch(/^https:\/\/github\.com\//)
+    // GitHub sends the person back with ?error=access_denied.
+    const state = new URL(toGithub.location ?? '').searchParams.get('state')
+    const res = await auth.handler(
+      new Request(
+        `https://auth.example/api/auth/callback/github?error=access_denied&state=${state}`,
+        { headers: { cookie: browser.cookie } },
+      ),
+    )
+    const location = res.headers.get('location') ?? ''
+    expect(location).toBe(
+      '/auth/complete?epds_connect=failed&error=access_denied',
+    )
+    const done = await complete(
+      browser,
+      location.slice('/auth/complete'.length),
+    )
+    expect(done.location).toBe('/auth/choose-handle')
+    expect(await githubAccountsOf('alice@example.com')).toEqual([])
+  })
+})
+
+describe('login CSRF and session fixation on the connect step', () => {
+  it('connects the identity the finishing browser proves, not the one that started the flow', async () => {
+    // The attacker starts a flow and clicks GitHub as themselves, so the
+    // flow is waiting to connect GitHub.
+    const attacker = openAuthorize('flow-1')
+    await clickGithub(attacker, { id: 666, login: 'attacker-gh' })
+    expect(db.getAuthFlow('flow-1')?.connectProvider).toBe('github')
+
+    // The victim is made to finish that flow: their browser ends up holding
+    // the attacker's flow cookie.
+    const victim = new Browser()
+    victim.set(FLOW_COOKIE, 'flow-1')
+    await signInWithCode(victim, 'victim@example.com')
+    const toGithub = await complete(victim)
+
+    // The victim's browser proves the victim's own GitHub identity.
+    await followToGithub(victim, toGithub.location, {
+      id: 5000,
+      login: 'victim-gh',
+    })
+
+    expect(await githubAccountsOf('victim@example.com')).toEqual(['5000'])
+    // The attacker's GitHub identity is connected to nobody...
+    expect((await users()).map((u) => u.email)).toEqual(['victim@example.com'])
+    // ...so it still finds no account.
+    const later = openAuthorize('flow-2', 'urn:ietf:params:oauth:request_uri:2')
+    expect(
+      await clickGithub(later, { id: 666, login: 'attacker-gh' }),
+    ).toContain('error=signup_disabled')
+  })
+
+  it('refuses a GitHub callback made with the attacker’s state in the victim’s browser', async () => {
+    // The attacker has a session of their own and starts the connect step.
+    const attacker = openAuthorize('flow-1')
+    await clickGithub(attacker, { id: 666, login: 'attacker-gh' })
+    await signInWithCode(attacker, 'attacker@example.com')
+    const toGithub = await complete(attacker)
+    const state =
+      new URL(toGithub.location ?? '').searchParams.get('state') ?? ''
+    setGithubUser({ id: 666, login: 'attacker-gh' })
+
+    // They send the callback URL (their code and state) to the victim, whose
+    // browser has its own session and none of the attacker's cookies.
+    const victim = new Browser()
+    await signInWithCode(victim, 'victim@example.com')
+    const result = await githubCallback(auth, { state, cookie: victim.cookie })
+
+    expect(result.location).toContain('error=')
+    expect(await githubAccountsOf('victim@example.com')).toEqual([])
+    expect(await githubAccountsOf('attacker@example.com')).toEqual([])
+  })
+})
