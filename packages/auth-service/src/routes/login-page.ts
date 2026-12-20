@@ -66,6 +66,11 @@ import {
   providerOrigins,
   startSocialSignIn,
 } from '../lib/start-social-sign-in.js'
+import {
+  CONNECT_ONLY_PROVIDERS,
+  type ConnectOnlyProvider,
+  type ConnectOnlyProviderId,
+} from '../lib/connect-only-providers.js'
 import { buildOtpInputFilter, buildOtpInputProps } from '../otp-input.js'
 import {
   resolveLoginHint,
@@ -229,10 +234,10 @@ export function heartbeatEnabledFor(req: Request): boolean {
 }
 
 /** The social providers the login page knows how to offer. */
-type SocialProviderId = 'google' | 'openstreetmap'
+type SocialProviderId = 'google' | ConnectOnlyProviderId
 const SOCIAL_PROVIDER_IDS: readonly SocialProviderId[] = [
   'google',
-  'openstreetmap',
+  ...CONNECT_ONLY_PROVIDERS.map((p) => p.id),
 ]
 
 /**
@@ -790,26 +795,31 @@ function renderGoogleButtonHtml(): string {
       </button>`
 }
 
-/**
- * OpenStreetMap sign-in button, handled by the page script like Google's.
- * It signs in only to an account the OpenStreetMap identity was connected
- * to in account settings (see lib/openstreetmap.ts).
- */
-function renderOpenStreetMapButtonHtml(): string {
-  return `<button type="button" class="btn-social btn-openstreetmap" data-social-provider="openstreetmap">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+/** The button icon of each connect-only provider (lib/connect-only-providers.ts). */
+const CONNECT_ONLY_ICON_SVG: Record<ConnectOnlyProviderId, string> = {
+  openstreetmap: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="10" fill="#7EBC6F"/>
           <path d="M6 15.5l3.5-5 3 3.5 2-2.5 3.5 4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        Sign in with OpenStreetMap
+        </svg>`,
+}
+
+/**
+ * A connect-only provider's sign-in button, handled by the page script like
+ * Google's. It signs in only to an account the provider's identity was
+ * connected to (see lib/connect-only-providers.ts).
+ */
+function renderConnectOnlyButtonHtml(provider: ConnectOnlyProvider): string {
+  return `<button type="button" class="btn-social btn-${provider.id}" data-social-provider="${provider.id}">
+        ${CONNECT_ONLY_ICON_SVG[provider.id]}
+        Sign in with ${escapeHtml(provider.name)}
       </button>`
 }
 
 /**
  * The sign-in options offered under the email form, after a single "or"
  * divider: Atmosphere (when the client declares a handle login URL), then
- * Google and OpenStreetMap (each when the client offers it). Empty when
- * none is offered, so the divider never leads to nothing.
+ * Google and the connect-only providers (each when the client offers it).
+ * Empty when none is offered, so the divider never leads to nothing.
  */
 function renderAlternativesHtml(
   handleLoginUrl: string,
@@ -824,9 +834,9 @@ function renderAlternativesHtml(
       </button>`
       : '',
     offeredSocial.includes('google') ? renderGoogleButtonHtml() : '',
-    offeredSocial.includes('openstreetmap')
-      ? renderOpenStreetMapButtonHtml()
-      : '',
+    ...CONNECT_ONLY_PROVIDERS.filter((p) => offeredSocial.includes(p.id)).map(
+      renderConnectOnlyButtonHtml,
+    ),
   ].filter(Boolean)
   if (buttons.length === 0) return ''
   return `<div class="divider"><span>or</span></div>

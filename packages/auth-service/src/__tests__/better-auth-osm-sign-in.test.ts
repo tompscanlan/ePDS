@@ -18,8 +18,8 @@ import {
   buildSocialProviders,
   databaseHooks,
   LINK_PROVIDER_NOT_ALLOWED,
-  openStreetMapAccountLinking,
-  refuseNonOsmLink,
+  connectOnlyAccountLinking,
+  refuseNonConnectOnlyLink,
 } from '../better-auth.js'
 import {
   buildOpenStreetMapConfig,
@@ -50,10 +50,10 @@ async function makeAuth(
     basePath: '/api/auth',
     database,
     databaseHooks,
-    account: { accountLinking: openStreetMapAccountLinking(true) },
+    account: { accountLinking: connectOnlyAccountLinking(['openstreetmap']) },
     hooks: {
       before: createAuthMiddleware((ctx) => {
-        refuseNonOsmLink(true, ctx.path, ctx.body)
+        refuseNonConnectOnlyLink(['openstreetmap'], ctx.path, ctx.body)
         return Promise.resolve()
       }),
     },

@@ -10,17 +10,21 @@
  */
 import { createLogger } from '@certified-app/shared'
 import type { BetterAuthInstance } from '../better-auth.js'
-import { osmIssuer, OSM_PROVIDER_ID } from './openstreetmap.js'
+import {
+  CONNECT_ONLY_PROVIDERS,
+  type ConnectOnlyProviderId,
+} from './connect-only-providers.js'
 import { SOCIAL_PROVIDER_PARAM } from './social-sign-in-error.js'
 
 const logger = createLogger('auth:start-social-sign-in')
 
 /** The social providers a sign-in can be started for. */
-export type StartableSocialProvider = 'google' | typeof OSM_PROVIDER_ID
+export type StartableSocialProvider = 'google' | ConnectOnlyProviderId
 
 /**
- * The origin of each provider's authorization server. OpenStreetMap's is
- * its configured issuer (`OSM_ISSUER`), whose discovery document serves
+ * The origin of each provider's authorization server. A connect-only
+ * provider names its own (lib/connect-only-providers.ts); OpenStreetMap's
+ * is its configured issuer (`OSM_ISSUER`), whose discovery document serves
  * the authorization endpoint on the same origin.
  */
 export function providerOrigins(
@@ -28,8 +32,10 @@ export function providerOrigins(
 ): Record<StartableSocialProvider, string> {
   return {
     google: 'https://accounts.google.com',
-    [OSM_PROVIDER_ID]: osmIssuer(env),
-  }
+    ...Object.fromEntries(
+      CONNECT_ONLY_PROVIDERS.map((p) => [p.id, p.origin(env)]),
+    ),
+  } as Record<StartableSocialProvider, string>
 }
 
 /**

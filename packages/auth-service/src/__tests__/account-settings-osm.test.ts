@@ -4,9 +4,14 @@
  * nothing from the query string is reflected into the page.
  */
 import { describe, expect, it } from 'vitest'
-import { osmNotice } from '../routes/account-settings.js'
+import { connectNotice } from '../routes/account-settings.js'
+import { connectOnlyProvider } from '../lib/connect-only-providers.js'
 
-describe('osmNotice', () => {
+const osm = connectOnlyProvider('openstreetmap')
+if (!osm) throw new Error('OpenStreetMap is a connect-only provider')
+const osmNotice = (value: unknown) => connectNotice(osm, value)
+
+describe('connectNotice (OpenStreetMap)', () => {
   it.each([
     ['connected', false],
     ['connect_failed', true],

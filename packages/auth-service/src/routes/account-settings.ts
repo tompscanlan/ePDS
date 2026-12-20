@@ -15,13 +15,13 @@ import {
 import { createAsyncRouter } from '../lib/async-router.js'
 import { asRequestString, hasEmailFormat } from '../lib/validation.js'
 import type { AuthServiceContext } from '../context.js'
-import { genericOAuthProviders } from '../better-auth.js'
+import { configuredConnectOnlyProviders } from '../better-auth.js'
 import { getDidByEmail } from '../lib/get-did-by-email.js'
 import { getHandleByDid } from '../lib/get-handle-by-did.js'
 import { ensurePdsUrl } from '../lib/pds-url.js'
 import { renderError } from '../lib/render-error.js'
 import { POWERED_BY_CSS, POWERED_BY_HTML } from '../lib/page-helpers.js'
-import { OSM_PROVIDER_ID, parseOsmAccountId } from '../lib/openstreetmap.js'
+import { type ConnectOnlyProvider } from '../lib/connect-only-providers.js'
 import { providerAuthorizationUrl } from '../lib/start-social-sign-in.js'
 import { hasVerifiedEmail } from '../lib/verified-email.js'
 
@@ -95,12 +95,13 @@ export function createAccountSettingsRouter(
       logger.warn({ err }, 'Failed to list sessions')
     }
 
-    const openStreetMap = genericOAuthProviders.openstreetmap
-      ? {
-          account: await findOsmAccount(auth, req),
-          notice: osmNotice(req.query.osm),
-        }
-      : null
+    const connectOnly = await Promise.all(
+      configuredConnectOnlyProviders().map(async (provider) => ({
+        provider,
+        account: await findConnectedAccount(auth, req, provider),
+        notice: connectNotice(provider, req.query[provider.noticeParam]),
+      })),
+    )
 
     res.type('html').send(
       renderSettingsPage({
@@ -112,67 +113,78 @@ export function createAccountSettingsRouter(
         sessions,
         currentSessionToken: session.session.token,
         csrfToken: res.locals.csrfToken,
-        openStreetMap,
+        connectOnly,
       }),
     )
   })
 
-  // POST /account/openstreetmap/connect — link an OpenStreetMap identity to
-  // this account. better-auth's /link-social ties the OAuth state to this
-  // session, so the identity can only join the account that started it.
+  // POST /account/<provider>/connect — link a connect-only provider's
+  // identity to this account. better-auth's /link-social ties the OAuth
+  // state to this session, so the identity can only join the account that
+  // started it.
   router.post(
-    '/account/openstreetmap/connect',
+    '/account/:provider/connect',
     requireAuth,
     async (req: Request, res: Response) => {
-      if (!genericOAuthProviders.openstreetmap) {
+      const provider = configuredProvider(req.params.provider)
+      if (!provider) {
         res.redirect(303, '/account')
         return
       }
+      const notice = (value: string) =>
+        `/account?${provider.noticeParam}=${value}`
       try {
         const { headers, response } = await auth.api.linkSocialAccount({
           body: {
-            provider: OSM_PROVIDER_ID,
-            callbackURL: '/account?osm=connected',
-            errorCallbackURL: '/account?osm=connect_failed',
+            provider: provider.id,
+            callbackURL: notice('connected'),
+            errorCallbackURL: notice('connect_failed'),
             disableRedirect: true,
           },
           headers: fromNodeHeaders(req.headers),
           returnHeaders: true,
         })
-        const url = providerAuthorizationUrl(OSM_PROVIDER_ID, response?.url)
+        const url = providerAuthorizationUrl(provider.id, response?.url)
         if (url) {
           res.append('Set-Cookie', headers.getSetCookie())
           res.redirect(303, url)
           return
         }
-        logger.error('OpenStreetMap link returned no provider URL')
+        logger.error({ provider: provider.id }, 'Link returned no provider URL')
       } catch (err) {
-        logger.error({ err }, 'Failed to start OpenStreetMap link')
+        logger.error({ err, provider: provider.id }, 'Failed to start link')
       }
-      res.redirect(303, '/account?osm=connect_failed')
+      res.redirect(303, notice('connect_failed'))
     },
   )
 
-  // POST /account/openstreetmap/disconnect — unlink it again. Email-code
+  // POST /account/<provider>/disconnect — unlink it again. Email-code
   // sign-in keeps working without it.
   router.post(
-    '/account/openstreetmap/disconnect',
+    '/account/:provider/disconnect',
     requireAuth,
     async (req: Request, res: Response) => {
-      const account = await findOsmAccount(auth, req)
+      const provider = configuredProvider(req.params.provider)
+      if (!provider) {
+        res.redirect(303, '/account')
+        return
+      }
+      const account = await findConnectedAccount(auth, req, provider)
       if (!account) {
         res.redirect(303, '/account')
         return
       }
+      const notice = (value: string) =>
+        `/account?${provider.noticeParam}=${value}`
       try {
         await auth.api.unlinkAccount({
           body: { accountId: account.id },
           headers: fromNodeHeaders(req.headers),
         })
-        res.redirect(303, '/account?osm=disconnected')
+        res.redirect(303, notice('disconnected'))
       } catch (err) {
-        logger.warn({ err }, 'Failed to disconnect OpenStreetMap')
-        res.redirect(303, '/account?osm=disconnect_failed')
+        logger.warn({ err, provider: provider.id }, 'Failed to disconnect')
+        res.redirect(303, notice('disconnect_failed'))
       }
     },
   )
@@ -500,19 +512,25 @@ export function createAccountSettingsRouter(
   return router
 }
 
-/** The signed-in user's linked OpenStreetMap account, if any. */
-interface OsmAccount {
+/** The configured connect-only provider a `:provider` path segment names. */
+function configuredProvider(value: unknown): ConnectOnlyProvider | null {
+  return configuredConnectOnlyProviders().find((p) => p.id === value) ?? null
+}
+
+/** The signed-in user's linked account at a connect-only provider. */
+interface ConnectedAccount {
   /** better-auth's account row id (what /unlink-account takes). */
   id: string
-  /** The OpenStreetMap user id (the ID token's `sub`). */
+  /** The provider's own key for the user, as better-auth stores it. */
   accountId: string
 }
 
-async function findOsmAccount(
+async function findConnectedAccount(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- better-auth instance has no exported type
   auth: any,
   req: Request,
-): Promise<OsmAccount | null> {
+  provider: ConnectOnlyProvider,
+): Promise<ConnectedAccount | null> {
   try {
     const accounts: unknown = await auth.api.listUserAccounts({
       headers: fromNodeHeaders(req.headers),
@@ -524,7 +542,7 @@ async function findOsmAccount(
         providerId?: unknown
         accountId?: unknown
       }>
-    ).find((a) => a.providerId === OSM_PROVIDER_ID)
+    ).find((a) => a.providerId === provider.id)
     return found &&
       typeof found.id === 'string' &&
       typeof found.accountId === 'string'
@@ -536,58 +554,69 @@ async function findOsmAccount(
   }
 }
 
-/** Fixed notices for the `?osm=` the connect/disconnect redirects carry. */
-const OSM_NOTICES: Record<string, { text: string; error: boolean }> = {
-  connected: { text: 'OpenStreetMap connected.', error: false },
-  connect_failed: {
-    text: 'Could not connect OpenStreetMap. That OpenStreetMap account may already be connected to another account.',
-    error: true,
-  },
-  disconnected: { text: 'OpenStreetMap disconnected.', error: false },
-  disconnect_failed: {
-    text: 'Could not disconnect OpenStreetMap. Please sign in again and retry.',
-    error: true,
-  },
+interface ConnectNotice {
+  text: string
+  error: boolean
 }
 
-/** The notice for an `?osm=` value; nothing from the query is reflected. */
-export function osmNotice(
+/** Fixed notices for the `?<noticeParam>=` the connect/disconnect redirects carry. */
+const CONNECT_NOTICES: Record<string, (name: string) => ConnectNotice> = {
+  connected: (name) => ({ text: `${name} connected.`, error: false }),
+  connect_failed: (name) => ({
+    text: `Could not connect ${name}. That ${name} account may already be connected to another account.`,
+    error: true,
+  }),
+  disconnected: (name) => ({ text: `${name} disconnected.`, error: false }),
+  disconnect_failed: (name) => ({
+    text: `Could not disconnect ${name}. Please sign in again and retry.`,
+    error: true,
+  }),
+}
+
+/** The notice for a provider's `?<noticeParam>=` value; nothing from the query is reflected. */
+export function connectNotice(
+  provider: ConnectOnlyProvider,
   value: unknown,
-): { text: string; error: boolean } | null {
-  return typeof value === 'string' && Object.hasOwn(OSM_NOTICES, value)
-    ? OSM_NOTICES[value]
+): ConnectNotice | null {
+  return typeof value === 'string' && Object.hasOwn(CONNECT_NOTICES, value)
+    ? CONNECT_NOTICES[value](provider.name)
     : null
 }
 
-function renderOpenStreetMapSection(
-  osm: {
-    account: OsmAccount | null
-    notice: { text: string; error: boolean } | null
+function renderConnectOnlySection(
+  entry: {
+    provider: ConnectOnlyProvider
+    account: ConnectedAccount | null
+    notice: ConnectNotice | null
   },
   csrfToken: string,
 ): string {
-  const noticeClass = osm.notice?.error ? 'error' : 'success'
-  const notice = osm.notice
-    ? `<p class="${noticeClass}">${escapeHtml(osm.notice.text)}</p>`
+  const { provider } = entry
+  const name = escapeHtml(provider.name)
+  const noticeClass = entry.notice?.error ? 'error' : 'success'
+  const notice = entry.notice
+    ? `<p class="${noticeClass}">${escapeHtml(entry.notice.text)}</p>`
     : ''
-  const osmUser = osm.account ? parseOsmAccountId(osm.account.accountId) : null
-  const osmHost = osmUser?.host ? ` on ${escapeHtml(osmUser.host)}` : ''
-  const body = osm.account
+  const connected = entry.account
+    ? provider.parseAccountId(entry.account.accountId)
+    : null
+  const host = connected?.host ? ` on ${escapeHtml(connected.host)}` : ''
+  const body = entry.account
     ? `<div class="setting-row">
-        <span>Connected as OpenStreetMap user <code>${escapeHtml(osmUser?.userId ?? '')}</code>${osmHost}</span>
-        <form method="POST" action="/account/openstreetmap/disconnect" style="display:inline">
+        <span>Connected as ${name} user <code>${escapeHtml(connected?.userId ?? '')}</code>${host}</span>
+        <form method="POST" action="/account/${provider.id}/disconnect" style="display:inline">
           <input type="hidden" name="csrf" value="${escapeHtml(csrfToken)}">
           <button type="submit" class="btn-danger-sm">Disconnect</button>
         </form>
       </div>`
-    : `<form method="POST" action="/account/openstreetmap/connect" class="inline-form">
+    : `<form method="POST" action="/account/${provider.id}/connect" class="inline-form">
         <input type="hidden" name="csrf" value="${escapeHtml(csrfToken)}">
-        <button type="submit" class="btn-primary-sm">Connect OpenStreetMap</button>
+        <button type="submit" class="btn-primary-sm">Connect ${name}</button>
       </form>`
   return `
     <section class="section">
-      <h2>OpenStreetMap</h2>
-      <p class="info">Connect your OpenStreetMap account to sign in with it next time.</p>
+      <h2>${name}</h2>
+      <p class="info">Connect your ${name} account to sign in with it next time.</p>
       ${notice}
       ${body}
     </section>`
@@ -607,10 +636,11 @@ function renderSettingsPage(opts: {
   }>
   currentSessionToken: string
   csrfToken: string
-  openStreetMap: {
-    account: OsmAccount | null
-    notice: { text: string; error: boolean } | null
-  } | null
+  connectOnly: Array<{
+    provider: ConnectOnlyProvider
+    account: ConnectedAccount | null
+    notice: ConnectNotice | null
+  }>
 }): string {
   const backupRows = opts.backupEmails
     .map(
@@ -702,7 +732,7 @@ function renderSettingsPage(opts: {
       </form>
     </section>
 
-    ${opts.openStreetMap ? renderOpenStreetMapSection(opts.openStreetMap, opts.csrfToken) : ''}
+    ${opts.connectOnly.map((entry) => renderConnectOnlySection(entry, opts.csrfToken)).join('')}
 
     <section class="section danger-zone">
       <h2>Danger Zone</h2>

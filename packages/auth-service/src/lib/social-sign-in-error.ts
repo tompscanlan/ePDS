@@ -14,6 +14,8 @@
  * from the query string is reflected into the page.
  */
 
+import { CONNECT_ONLY_PROVIDERS } from './connect-only-providers.js'
+
 /** Query parameter that carries the error back to GET /oauth/authorize. */
 export const SOCIAL_ERROR_PARAM = 'epds_social_error'
 
@@ -27,7 +29,7 @@ export const SOCIAL_PROVIDER_PARAM = 'epds_social_provider'
 /** Display names for the social providers the login page can offer. */
 const PROVIDER_NAMES: Record<string, string> = {
   google: 'Google',
-  openstreetmap: 'OpenStreetMap',
+  ...Object.fromEntries(CONNECT_ONLY_PROVIDERS.map((p) => [p.id, p.name])),
 }
 
 function providerName(provider: unknown): string | null {

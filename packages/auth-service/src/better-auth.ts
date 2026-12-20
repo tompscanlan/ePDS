@@ -4,8 +4,9 @@
  * This module creates and exports a better-auth instance configured with:
  * - Email OTP plugin (for future migration from custom OTP implementation)
  * - Google sign-in (only when its env vars are set)
- * - OpenStreetMap sign-in via the generic OAuth plugin (only when its env
- *   vars are set; see lib/openstreetmap.ts)
+ * - Connect-only providers (see lib/connect-only-providers.ts), each only
+ *   when its env vars are set: OpenStreetMap through the generic OAuth
+ *   plugin (lib/openstreetmap.ts)
  * - Session lifetime from env vars
  * - An `after` hook that surfaces OTP verification failures in our logs,
  *   with the user's email attached (see logOtpVerificationFailure below)
@@ -27,9 +28,10 @@ import { flowEmailPlugin } from './lib/flow-email-plugin.js'
 import { getDidByEmail } from './lib/get-did-by-email.js'
 import { mapGoogleProfileToUser } from './lib/google-email-verified.js'
 import {
-  buildOpenStreetMapConfig,
-  OSM_PROVIDER_ID,
-} from './lib/openstreetmap.js'
+  CONNECT_ONLY_PROVIDERS,
+  type ConnectOnlyProvider,
+} from './lib/connect-only-providers.js'
+import { buildOpenStreetMapConfig } from './lib/openstreetmap.js'
 import { ensurePdsUrl } from './lib/pds-url.js'
 import { hasVerifiedEmail } from './lib/verified-email.js'
 
@@ -248,61 +250,74 @@ export const databaseHooks = {
 export const genericOAuthProviders: { openstreetmap?: GenericOAuthConfig } = {}
 
 /**
- * better-auth `account.accountLinking` options. Without OpenStreetMap they
- * are better-auth's defaults (undefined).
+ * The connect-only providers (lib/connect-only-providers.ts) that are
+ * configured on the running instance: present in {@link socialProviders} or
+ * {@link genericOAuthProviders}.
+ */
+export function configuredConnectOnlyProviders(): ConnectOnlyProvider[] {
+  return CONNECT_ONLY_PROVIDERS.filter(
+    (p) => p.id in socialProviders || p.id in genericOAuthProviders,
+  )
+}
+
+/**
+ * better-auth `account.accountLinking` options. With no connect-only
+ * provider configured they are better-auth's defaults (undefined).
  *
- * With OpenStreetMap configured, a signed-in user may connect an
- * OpenStreetMap identity from account settings. better-auth only links an
- * identity whose provider is trusted or vouches for the email, and whose
- * email equals the user's; OpenStreetMap does neither (lib/openstreetmap.ts
- * gives it a placeholder `.invalid` address), so linking needs:
+ * With some configured, a signed-in user may connect such an identity. A
+ * connect-only provider neither vouches for an email nor shares one that
+ * would equal the user's (each gives better-auth a placeholder `.invalid`
+ * address), and better-auth only links an identity whose provider is
+ * trusted or vouches for the email, and whose email equals the user's. So
+ * linking needs:
  *
- * - `trustedProviders: ['openstreetmap']`. This also lets better-auth link
- *   OpenStreetMap implicitly to a user with the same email at sign-in, but
- *   the placeholder address can never be a user's: no email code can reach
- *   `.invalid`, and the user-creation guard refuses it unverified.
+ * - `trustedProviders`: the connect-only provider ids. This also lets
+ *   better-auth link such an identity implicitly to a user with the same
+ *   email at sign-in, but the placeholder address can never be a user's: no
+ *   email code can reach `.invalid`, it is random on every sign-in, and the
+ *   user-creation guard refuses it unverified.
  * - `allowDifferentEmails: true`. better-auth reads it only when a
  *   signed-in user links an identity explicitly (/link-social), and
- *   {@link refuseNonOsmLink} keeps that endpoint to OpenStreetMap, so
- *   Google linking is unchanged.
- * - `allowUnlinkingAll: true`, so the user can disconnect OpenStreetMap
- *   again. Email-code sign-in needs no better-auth account row, so an
- *   account with no linked identity can still sign in.
+ *   {@link refuseNonConnectOnlyLink} keeps that endpoint to the connect-only
+ *   providers, so Google linking is unchanged.
+ * - `allowUnlinkingAll: true`, so the user can disconnect it again. Email-code
+ *   sign-in needs no better-auth account row, so an account with no linked
+ *   identity can still sign in.
  */
-export function openStreetMapAccountLinking(osmConfigured: boolean):
+export function connectOnlyAccountLinking(connectOnlyIds: readonly string[]):
   | {
       trustedProviders: string[]
       allowDifferentEmails: true
       allowUnlinkingAll: true
     }
   | undefined {
-  if (!osmConfigured) return undefined
+  if (connectOnlyIds.length === 0) return undefined
   return {
-    trustedProviders: [OSM_PROVIDER_ID],
+    trustedProviders: [...connectOnlyIds],
     allowDifferentEmails: true,
     allowUnlinkingAll: true,
   }
 }
 
-/** The code of the error {@link refuseNonOsmLink} answers with. */
+/** The code of the error {@link refuseNonConnectOnlyLink} answers with. */
 export const LINK_PROVIDER_NOT_ALLOWED = 'link_provider_not_allowed'
 
 /**
- * better-auth `before` hook check: while OpenStreetMap linking relaxes
- * the email match (see {@link openStreetMapAccountLinking}), only
- * OpenStreetMap may be linked explicitly. ePDS offers no other explicit
- * linking, so this refuses nothing the UI uses.
+ * better-auth `before` hook check: while connect-only linking relaxes the
+ * email match (see {@link connectOnlyAccountLinking}), only a connect-only
+ * provider may be linked explicitly. ePDS offers no other explicit linking,
+ * so this refuses nothing the UI uses.
  */
-export function refuseNonOsmLink(
-  osmConfigured: boolean,
+export function refuseNonConnectOnlyLink(
+  connectOnlyIds: readonly string[],
   path: string,
   body: unknown,
 ): void {
-  if (!osmConfigured || path !== '/link-social') return
+  if (connectOnlyIds.length === 0 || path !== '/link-social') return
   const provider = (body as { provider?: unknown } | undefined)?.provider
-  if (provider === OSM_PROVIDER_ID) return
+  if (typeof provider === 'string' && connectOnlyIds.includes(provider)) return
   throw new APIError('FORBIDDEN', {
-    message: 'Only OpenStreetMap can be linked to an account',
+    message: 'Only a connect-only provider can be linked to an account',
     code: LINK_PROVIDER_NOT_ALLOWED,
   })
 }
@@ -397,8 +412,8 @@ export function createBetterAuth(
   delete genericOAuthProviders.openstreetmap
   const osmConfig = buildOpenStreetMapConfig()
   if (osmConfig) genericOAuthProviders.openstreetmap = osmConfig
-  const osmConfigured = osmConfig !== null
-  const accountLinking = openStreetMapAccountLinking(osmConfigured)
+  const connectOnlyIds = configuredConnectOnlyProviders().map((p) => p.id)
+  const accountLinking = connectOnlyAccountLinking(connectOnlyIds)
 
   const betterAuthDb = new Database(dbLocation)
 
@@ -430,10 +445,10 @@ export function createBetterAuth(
     // better-auth re-throws the APIError, so the HTTP response is unchanged.
     // See logOtpVerificationFailure above.
     hooks: {
-      // Keeps explicit linking to OpenStreetMap while its relaxed linking
-      // options are on (see openStreetMapAccountLinking).
+      // Keeps explicit linking to the connect-only providers while their
+      // relaxed linking options are on (see connectOnlyAccountLinking).
       before: createAuthMiddleware((ctx) => {
-        refuseNonOsmLink(osmConfigured, ctx.path, ctx.body)
+        refuseNonConnectOnlyLink(connectOnlyIds, ctx.path, ctx.body)
         return Promise.resolve()
       }),
       // createAuthMiddleware's handler type requires a Promise return. Our
