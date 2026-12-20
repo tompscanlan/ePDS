@@ -303,9 +303,15 @@ export class EpdsDb {
       },
     ]
 
+    // Each migration and its version bump are one transaction (SQLite's DDL
+    // is transactional): a crash or an error part way leaves neither, rather
+    // than some added columns under the old version, which would fail on the
+    // next start with "duplicate column name", every start.
     for (let i = currentVersion; i < migrations.length; i++) {
-      migrations[i]()
-      this.db.prepare('UPDATE schema_version SET version = ?').run(i + 1)
+      this.db.transaction(() => {
+        migrations[i]()
+        this.db.prepare('UPDATE schema_version SET version = ?').run(i + 1)
+      })()
     }
   }
 

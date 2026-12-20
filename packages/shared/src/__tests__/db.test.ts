@@ -332,6 +332,134 @@ describe('Migration: v10 adds auth_flow.login_hint_email', () => {
   })
 })
 
+describe('Migrations run whole or not at all', () => {
+  /** An old database at `version`, with `extra` columns already on auth_flow. */
+  function legacyDb(version: number, extra: string[]) {
+    const legacyPath = path.join(
+      os.tmpdir(),
+      `epds-atomic-${Date.now()}-${Math.random().toString(36).slice(2)}.sqlite`,
+    )
+    const legacy = new Database(legacyPath)
+    const columns = [
+      ...(version >= 10 ? ['login_hint_email TEXT'] : []),
+      ...(version >= 11 ? ['connect_provider TEXT'] : []),
+      ...(version >= 12
+        ? [
+            'connect_account_id TEXT',
+            'connect_login TEXT',
+            'connect_at INTEGER',
+            'connect_state TEXT',
+          ]
+        : []),
+      ...extra,
+    ]
+    legacy.exec(`
+      CREATE TABLE schema_version (version INTEGER NOT NULL);
+      INSERT INTO schema_version (version) VALUES (${version});
+      CREATE TABLE auth_flow (
+        flow_id TEXT PRIMARY KEY, request_uri TEXT NOT NULL, client_id TEXT,
+        email TEXT, handle_mode TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        ${columns.map((c) => `, ${c}`).join('')}
+      );
+    `)
+    legacy.close()
+    return legacyPath
+  }
+
+  function inspect(legacyPath: string) {
+    const raw = new Database(legacyPath)
+    try {
+      return {
+        version: (
+          raw.prepare('SELECT version FROM schema_version').get() as {
+            version: number
+          }
+        ).version,
+        columns: (
+          raw.prepare('PRAGMA table_info(auth_flow)').all() as {
+            name: string
+          }[]
+        ).map((c) => c.name),
+      }
+    } finally {
+      raw.close()
+    }
+  }
+
+  function cleanup(legacyPath: string) {
+    for (const suffix of ['', '-wal', '-shm']) {
+      fs.rmSync(legacyPath + suffix, { force: true })
+    }
+  }
+
+  it('v13 that fails on its second column leaves no first column and keeps version 12', () => {
+    // As if an earlier crash had left the last column of v13 behind.
+    const legacyPath = legacyDb(12, ['code_session_at INTEGER'])
+    try {
+      expect(() => new EpdsDb(legacyPath)).toThrow(/duplicate column/i)
+      const after = inspect(legacyPath)
+      expect(after.version).toBe(12)
+      expect(after.columns).not.toContain('code_session_id')
+    } finally {
+      cleanup(legacyPath)
+    }
+  })
+
+  it('v12 that fails on its last column leaves none of its columns and keeps version 11', () => {
+    const legacyPath = legacyDb(11, ['connect_state TEXT'])
+    try {
+      expect(() => new EpdsDb(legacyPath)).toThrow(/duplicate column/i)
+      const after = inspect(legacyPath)
+      expect(after.version).toBe(11)
+      for (const c of ['connect_account_id', 'connect_login', 'connect_at']) {
+        expect(after.columns).not.toContain(c)
+      }
+    } finally {
+      cleanup(legacyPath)
+    }
+  })
+
+  it('a failed migration can be run again once what blocked it is gone', () => {
+    const legacyPath = legacyDb(12, ['code_session_at INTEGER'])
+    try {
+      expect(() => new EpdsDb(legacyPath)).toThrow(/duplicate column/i)
+      const raw = new Database(legacyPath)
+      raw.exec('ALTER TABLE auth_flow DROP COLUMN code_session_at')
+      raw.close()
+      new EpdsDb(legacyPath).close()
+      const after = inspect(legacyPath)
+      expect(after.version).toBeGreaterThanOrEqual(13)
+      expect(after.columns).toEqual(
+        expect.arrayContaining(['code_session_id', 'code_session_at']),
+      )
+    } finally {
+      cleanup(legacyPath)
+    }
+  })
+
+  it('upgrades a v10 database through v11, v12 and v13 in order', () => {
+    const legacyPath = legacyDb(10, [])
+    try {
+      new EpdsDb(legacyPath).close()
+      const after = inspect(legacyPath)
+      expect(after.version).toBeGreaterThanOrEqual(13)
+      expect(after.columns).toEqual(
+        expect.arrayContaining([
+          'connect_provider',
+          'connect_account_id',
+          'connect_login',
+          'connect_at',
+          'connect_state',
+          'code_session_id',
+          'code_session_at',
+        ]),
+      )
+    } finally {
+      cleanup(legacyPath)
+    }
+  })
+})
+
 describe('Migration: v9 is a no-op (client_logins preserved)', () => {
   it('client_logins table still exists after all migrations', () => {
     // v9 was originally a DROP but changed to a no-op. The table is no
