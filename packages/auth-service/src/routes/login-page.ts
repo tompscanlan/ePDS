@@ -295,6 +295,11 @@ export function createLoginPageRouter(
       return
     }
 
+    // A flow already stored for this request_uri: its clientId came from a
+    // validated PAR, unlike the query string's client_id. Looked up first
+    // because both the session-reuse hand-off and the page below use it.
+    const existingFlow = ctx.db.getAuthFlowByRequestUri(requestUri)
+
     // HYPER-268: Cross-client OAuth session reuse.
     //
     // If a device session already exists in this browser (dev-id cookie
@@ -373,9 +378,7 @@ export function createLoginPageRouter(
       requestedSocialStart &&
       clientSocialProviders(
         await safeResolveClientMetadata(
-          ctx.db.getAuthFlowByRequestUri(requestUri)?.clientId ??
-            clientId ??
-            undefined,
+          existingFlow?.clientId ?? clientId ?? undefined,
         ),
       ).includes(requestedSocialStart)
         ? requestedSocialStart
@@ -439,9 +442,21 @@ export function createLoginPageRouter(
         deviceBoundEmails,
       })
     ) {
+      // pds-core's /oauth/authorize refuses a request without client_id
+      // ("invalid_request"), and a link back to this page from another
+      // page of ours (Account Recovery's "Back to sign in") carries only
+      // the request_uri. The stored PAR knows its client, the flow row
+      // remembers it: add whichever is there. A client_id the caller did
+      // send is left as it was.
+      const reuseQuery = { ...req.query } as Record<string, unknown>
+      if (!clientId) {
+        const knownClientId =
+          (await parLookup())?.client_id ?? existingFlow?.clientId
+        if (knownClientId) reuseQuery.client_id = knownClientId
+      }
       const target = buildPdsAuthorizeRedirect(
         ctx.config.pdsPublicUrl,
-        req.query as Record<string, unknown>,
+        reuseQuery,
       )
       logger.info(
         { requestUri, clientId, target },
@@ -482,7 +497,6 @@ export function createLoginPageRouter(
     // The persisted flow's clientId takes precedence over the query-string
     // client_id — the flow was stored from a validated PAR request server-side,
     // whereas client_id on the query string is user-controlled.
-    const existingFlow = ctx.db.getAuthFlowByRequestUri(requestUri)
     const effectiveClientId = existingFlow?.clientId ?? clientId ?? undefined
 
     const clientMeta = await safeResolveClientMetadata(effectiveClientId)
