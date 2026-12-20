@@ -53,6 +53,7 @@ describe('Social provider detection', () => {
     // Never creates a user, and asks GitHub for no scope at all.
     expect(github?.disableSignUp).toBe(true)
     expect(github?.disableDefaultScope).toBe(true)
+    expect(github?.prompt).toBe('select_account')
     expect(github?.scope).toBeUndefined()
   })
 

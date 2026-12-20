@@ -121,6 +121,12 @@ export function buildGithubOptions(
     // scopes reads public data only, which includes the numeric id.
     disableDefaultScope: true,
     disableSignUp: true,
+    // Always show GitHub's account picker. Otherwise GitHub silently reuses
+    // whichever account the browser is signed in to, which may not be the
+    // one the person meant (a shared computer). "Forces the account picker to
+    // appear if set to `select_account`": GitHub's "Authorizing OAuth apps",
+    // parameter `prompt` of GET https://github.com/login/oauth/authorize.
+    prompt: 'select_account',
     mapProfileToUser: mapGithubProfileToUser,
   }
 }

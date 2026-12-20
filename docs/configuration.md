@@ -319,6 +319,9 @@ control of the address:
   GitHub reports is ignored (it is replaced with a random placeholder that
   can match no one, and is never requested). A GitHub identity is matched
   only by GitHub's own numeric user id, which survives a change of username.
+  The authorization request asks for GitHub's account picker
+  (`prompt=select_account`) every time, so a browser already signed in to
+  someone else's GitHub does not answer silently as them.
 
   The identity is connected in one of two ways, both after an email code:
   - **During sign-in.** A first "Sign in with GitHub" that finds no

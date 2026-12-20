@@ -105,6 +105,12 @@ describe('GitHub authorization URL (real better-auth)', () => {
       'S256',
     )
   })
+
+  it('always shows GitHub’s account picker', async () => {
+    const auth = await makeAuth()
+    const { authorizationUrl } = await startGithub(auth, { user: ALICE_GH })
+    expect(authorizationUrl.searchParams.get('prompt')).toBe('select_account')
+  })
 })
 
 describe('GitHub sign-in without a connected account', () => {
