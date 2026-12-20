@@ -417,8 +417,11 @@ describe('connecting after the email code', () => {
 
     const asked = await complete(browser)
     expect(asked.status).toBe(200)
-    expect(asked.body).toContain('GitHub account <strong>alice-gh</strong>')
+    expect(asked.body).toContain('tried to sign in with GitHub as')
+    expect(asked.body).toContain('<strong>alice-gh</strong>')
+    expect(asked.body).toContain('in this browser less than a minute ago')
     expect(asked.body).toContain('<strong>alice@example.com</strong>')
+    expect(asked.body).toContain('If that wasn')
     expect(asked.body).toContain('value="connect"')
     expect(asked.body).toContain('value="skip"')
     expect(link).not.toHaveBeenCalled()
@@ -735,7 +738,7 @@ describe('a flow left behind on a shared computer', () => {
     const asked = await complete(kiosk)
     expect(asked.status).toBe(200)
     expect(asked.location).toBeNull()
-    expect(asked.body).toContain('GitHub account <strong>attacker-gh</strong>')
+    expect(asked.body).toContain('as <strong>attacker-gh</strong>')
     expect(asked.body).toContain('<strong>carol@example.com</strong>')
 
     // C says Skip: signed in as C, and nothing is connected.

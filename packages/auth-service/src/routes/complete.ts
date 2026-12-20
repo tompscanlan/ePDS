@@ -453,6 +453,7 @@ export function createCompleteRouter(
           renderConnectConfirmPage({
             providerName: offer.provider.name,
             login: offer.connect.login,
+            at: offer.connect.at,
             email: sessionEmail,
             csrfToken: (res.locals.csrfToken as string | undefined) ?? '',
           }),

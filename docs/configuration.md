@@ -328,8 +328,10 @@ control of the address:
     connected account creates nothing and returns to the login page: "This
     GitHub account isn't connected yet. Enter your email and we'll send you
     a code." After the code (for an existing account, or a new one through
-    the usual handle step) the person is asked "Connect GitHub account
-    `<login>` to `<email>`?" and answers Connect or Skip. On Connect the
+    the usual handle step) the page says someone tried to sign in with
+    GitHub as `<login>` in this browser a few minutes ago (with the time) and
+    asks "Connect that GitHub account to `<email>`?". Skip, the main button,
+    is the answer if it was not them; Connect is the other. On Connect the
     browser goes to GitHub a second time, which GitHub usually answers
     without a prompt, and that GitHub identity is connected to the account
     just signed in to. On Skip the person signs in without it. If
