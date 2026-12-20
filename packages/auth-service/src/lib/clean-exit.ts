@@ -68,6 +68,15 @@ export interface CleanExitOpts {
    * the failure for both users and operators.
    */
   fallbackTitle?: string
+  /**
+   * Skip tier 1 and always answer with the page. For a person who got
+   * here by their own navigation (a "Back to sign in" link, an old tab):
+   * a redirect they did not click would land them in the app with no
+   * explanation here, so tell them first and let them choose to go back.
+   */
+  pageOnly?: boolean
+  /** Label of the button on the page. Default "Return to sign in". */
+  startOverLabel?: string
 }
 
 /**
@@ -83,7 +92,7 @@ export async function cleanExit(opts: CleanExitOpts): Promise<void> {
   opts.res.setHeader('Cache-Control', 'no-store')
 
   // Tier 1: redirect to the OAuth client.
-  if (opts.clientId) {
+  if (opts.clientId && !opts.pageOnly) {
     const target = await buildClientErrorRedirect({
       clientId: opts.clientId,
       pdsUrl: opts.pdsUrl,
@@ -122,7 +131,7 @@ export async function cleanExit(opts: CleanExitOpts): Promise<void> {
       renderError(opts.description, {
         title: fallbackTitle,
         startOverHref: startOverHref ?? undefined,
-        startOverLabel: 'Return to sign in',
+        startOverLabel: opts.startOverLabel ?? 'Return to sign in',
       }),
     )
 }

@@ -7,6 +7,14 @@
  * differ, e.g. http vs https on `*.localhost`).
  */
 export interface ParLookupResponse {
+  /**
+   * False when pds-core has no live request for the request_uri (it never
+   * existed, expired, or was already used), true when it does. Lets the
+   * login page tell "this sign-in can no longer finish" from "the lookup
+   * failed". Absent from older pds-core versions, which the caller treats
+   * as unknown.
+   */
+  found: boolean
   login_hint: string | null
   state: string | null
   client_id: string | null
@@ -33,6 +41,7 @@ export function buildParLookupResponse(
 ): ParLookupResponse {
   if (!parameters) {
     return {
+      found: false,
       login_hint: null,
       state: null,
       client_id: null,
@@ -41,6 +50,7 @@ export function buildParLookupResponse(
     }
   }
   return {
+    found: true,
     login_hint: parameters.login_hint ?? null,
     state: parameters.state ?? null,
     client_id: parameters.client_id,

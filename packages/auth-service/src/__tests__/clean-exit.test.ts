@@ -354,3 +354,28 @@ describe('cleanExit — no clientId in scope', () => {
     expect(inspect().headers['cache-control']).toBe('no-store')
   })
 })
+
+describe('cleanExit — pageOnly', () => {
+  it('shows the page, with the given button label, without trying the redirect', async () => {
+    resolveStartOverHrefMock.mockResolvedValueOnce('https://demo.example/')
+    const { res, inspect } = makeResStub()
+
+    await cleanExit({
+      res,
+      clientId: CLIENT_ID,
+      pdsUrl: PDS_URL,
+      code: 'access_denied',
+      description: 'This sign-in request has expired.',
+      pageOnly: true,
+      startOverLabel: 'Return to Demo App',
+    })
+
+    const got = inspect()
+    expect(buildRedirectMock).not.toHaveBeenCalled()
+    expect(got.redirectLocation).toBeUndefined()
+    expect(got.statusCode).toBe(400)
+    expect(got.body).toContain('This sign-in request has expired.')
+    expect(got.body).toContain('href="https://demo.example/"')
+    expect(got.body).toContain('>Return to Demo App</a>')
+  })
+})

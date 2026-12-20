@@ -100,6 +100,12 @@ export async function resolveLoginHint(
  * from PDS_PUBLIC_URL (e.g. `http` vs `https` on `*.localhost`).
  */
 export interface ParFields {
+  /**
+   * False when pds-core holds no live request for the request_uri (unknown,
+   * expired or already used). Absent from a pds-core older than this field:
+   * treat that as unknown, never as expired.
+   */
+  found?: boolean
   login_hint?: string | null
   state?: string | null
   client_id?: string | null

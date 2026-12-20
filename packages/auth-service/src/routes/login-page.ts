@@ -88,6 +88,7 @@ import {
   renderFaviconTag,
 } from '../lib/page-helpers.js'
 import { renderError } from '../lib/render-error.js'
+import { cleanExit } from '../lib/clean-exit.js'
 import {
   EMAIL_TYPO_GUARD_CSS,
   renderEmailTypoGuardMarkup,
@@ -402,6 +403,37 @@ export function createLoginPageRouter(
     // The client asked for sign-up (prompt=create): the email step is titled
     // for making an account. Same lookup, no extra round trip.
     const signup = requestUri ? await fetchParSignup(parLookup) : false
+
+    // pds-core holds no live request for this request_uri: it went five
+    // minutes without a visit, was already used, or never existed. Handing
+    // such a request to pds-core ends on its stock error page, and showing
+    // the email step only moves the dead end past the code. Say so plainly
+    // here, with a way back to the app. Only an answer from pds-core counts:
+    // a failed lookup (null) or an older pds-core without the field goes on.
+    if ((await parLookup())?.found === false) {
+      const exitClientId = existingFlow?.clientId ?? clientId ?? undefined
+      const exitName = (await safeResolveClientMetadata(exitClientId))
+        .client_name
+      logger.info(
+        { requestUri: requestUri.slice(0, 60), clientId: exitClientId },
+        'Sign-in request no longer exists at pds-core, showing the expired page',
+      )
+      await cleanExit({
+        res,
+        clientId: exitClientId,
+        pdsUrl: ctx.config.pdsPublicUrl,
+        code: 'access_denied',
+        description:
+          'This sign-in request has expired or can no longer be used. ' +
+          'Go back to the app and start signing in again.',
+        fallbackTitle: 'Sign-in request expired',
+        pageOnly: true,
+        startOverLabel: exitName
+          ? `Return to ${exitName}`
+          : 'Return to the app',
+      })
+      return
+    }
 
     let effectiveLoginHint = loginHint ?? null
     if (!skipParHint && !effectiveLoginHint && requestUri) {

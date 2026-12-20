@@ -30,7 +30,10 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { PDS, envToCfg, envToSecrets, readEnv } from '@atproto/pds'
-import { HandleUnavailableError } from '@atproto/oauth-provider/errors'
+import {
+  HandleUnavailableError,
+  OAuthError,
+} from '@atproto/oauth-provider/errors'
 import type { Account } from '@atproto/oauth-provider/store'
 import type { DidString } from '@atproto/syntax'
 import {
@@ -1164,6 +1167,13 @@ async function main() {
       )
       res.json(buildParLookupResponse(request.parameters, oauthProvider.issuer))
     } catch (err) {
+      if (!(err instanceof OAuthError)) {
+        // Not a verdict on the request (store down, bug): say so, so the
+        // caller does not report the request as expired.
+        logger.error({ err, requestUri }, 'Failed to read PAR login_hint')
+        res.status(503).json({ error: 'par_lookup_failed' })
+        return
+      }
       logger.debug({ err, requestUri }, 'Failed to read PAR login_hint')
       // Not found or expired — not an error, just no hint available
       res.json(buildParLookupResponse(null, ''))

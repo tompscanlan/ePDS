@@ -13,6 +13,7 @@ describe('buildParLookupResponse', () => {
         'http://pds.localhost:3000',
       ),
     ).toEqual({
+      found: true,
       login_hint: 'alice.test',
       state: 'st-1',
       client_id: 'https://app.example/m.json',
@@ -28,6 +29,7 @@ describe('buildParLookupResponse', () => {
         'https://pds.example',
       ),
     ).toEqual({
+      found: true,
       login_hint: null,
       state: null,
       client_id: 'https://app.example/m.json',
@@ -36,8 +38,9 @@ describe('buildParLookupResponse', () => {
     })
   })
 
-  it('returns all nulls, issuer included, when the request is not found', () => {
+  it('says not found, with all nulls, when the request is unknown or expired', () => {
     expect(buildParLookupResponse(null, 'https://pds.example')).toEqual({
+      found: false,
       login_hint: null,
       state: null,
       client_id: null,
