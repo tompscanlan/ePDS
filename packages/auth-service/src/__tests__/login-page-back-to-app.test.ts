@@ -5,7 +5,7 @@
  * client is unknown. It is not a cancel: the app gets no access_denied
  * redirect (as with the "Return to <app>" button on the expired-request page).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { _seedClientMetadataCacheForTest } from '@certified-app/shared'
 import { renderBackToAppLink } from '../lib/back-to-app.js'
 import {
@@ -17,11 +17,24 @@ const NAMED = 'https://named-app.example.com'
 const NAMELESS = 'https://nameless-app.example.com'
 const UNSAFE = 'https://unsafe-app.example.com'
 const REQUEST_URI = 'urn:ietf:params:oauth:request_uri:back-to-app'
+const testFetch = globalThis.fetch
 
 describe('the Back to <app> link on the sign-in page', () => {
   let app: LoginPageApp
 
   beforeEach(async () => {
+    // pds-core is not running here: answer its request lookup at once
+    // rather than let each page wait out the fetch timeout.
+    vi.stubEnv('PDS_INTERNAL_URL', 'http://core.test:3000')
+    vi.stubEnv('EPDS_INTERNAL_SECRET', 'test-secret')
+    const realFetch = testFetch
+    vi.stubGlobal(
+      'fetch',
+      (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+        String(input).startsWith('http://core.test:3000/')
+          ? Promise.resolve(Response.json({}))
+          : realFetch(input, init),
+    )
     app = await startLoginPageApp('back-to-app')
     _seedClientMetadataCacheForTest(NAMED, {
       client_name: 'Named App',
@@ -39,6 +52,8 @@ describe('the Back to <app> link on the sign-in page', () => {
   })
 
   afterEach(async () => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     await app.close()
   })
 
@@ -46,7 +61,7 @@ describe('the Back to <app> link on the sign-in page', () => {
     query: Record<string, string>,
   ): Promise<{ status: number; html: string; location: string | null }> {
     const params = new URLSearchParams({ request_uri: REQUEST_URI, ...query })
-    const res = await fetch(`${app.baseUrl}/oauth/authorize?${params}`, {
+    const res = await testFetch(`${app.baseUrl}/oauth/authorize?${params}`, {
       redirect: 'manual',
     })
     return {
