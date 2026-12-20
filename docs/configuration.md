@@ -179,6 +179,16 @@ card when both `PDS_TERMS_OF_SERVICE_URL` and `PDS_PRIVACY_POLICY_URL`
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PDS_LEGAL_ENTITY_NAME` | Optional. When set, the login-page terms line reads "By signing in, you agree to **\<name\>'s** Terms of Use and Privacy Policy." When unset, falls back to "By signing in, you agree to **the** Terms of Use and Privacy Policy." Auth-service only — pds-core does not read this. |
 
+### "Powered by Certified" footer
+
+Every auth-service page (sign-in, recovery, handle picker, account settings,
+connect and error pages) ends with a small "Powered by Certified" link and
+wordmark. It is on by default; an operator can turn it off.
+
+| Variable               | Description                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EPDS_SHOW_POWERED_BY` | Optional. `true` (default, also when unset or empty) shows the footer; `false` leaves it out of every auth-service page, markup and styles alike. Also accepts `1`/`0`, `yes`/`no`, `on`/`off`. Any other value stops the auth service at startup, so a typo cannot leave the footer on. Auth-service only: pds-core's pages and the emails carry no such mark. |
+
 ### OTP code
 
 | Variable      | Description                                                                                                                                                                                           |

@@ -21,7 +21,7 @@ import { asRequestString } from '../lib/validation.js'
 import type { AuthServiceContext } from '../context.js'
 import { buildOtpInputFilter, buildOtpInputProps } from '../otp-input.js'
 import type { BetterAuthInstance } from '../better-auth.js'
-import { POWERED_BY_CSS, POWERED_BY_HTML } from '../lib/page-helpers.js'
+import { poweredByCss, poweredByHtml } from '../lib/page-helpers.js'
 import { hasVerifiedEmail } from '../lib/verified-email.js'
 import {
   EMAIL_TYPO_GUARD_CSS,
@@ -179,7 +179,7 @@ function renderLoginForm(opts: { csrfToken: string; error?: string }): string {
   <link rel="icon" href="/static/favicon.svg" media="(prefers-color-scheme: light)" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-dark.svg" media="(prefers-color-scheme: dark)" type="image/svg+xml">
   <title>Account Settings - Sign In</title>
-  <style>${CSS}</style>
+  <style>${css()}</style>
 </head>
 <body>
   <div class="page-wrap">
@@ -199,7 +199,7 @@ function renderLoginForm(opts: { csrfToken: string; error?: string }): string {
         <button type="submit" class="btn-primary">Continue with email</button>
       </form>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
   ${renderEmailTypoGuardScript('form-account-send-otp', 'email')}
 </body>
@@ -225,7 +225,7 @@ function renderOtpForm(opts: {
   <link rel="icon" href="/static/favicon.svg" media="(prefers-color-scheme: light)" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-dark.svg" media="(prefers-color-scheme: dark)" type="image/svg+xml">
   <title>Enter your code</title>
-  <style>${CSS}</style>
+  <style>${css()}</style>
 </head>
 <body>
   <div class="page-wrap">
@@ -258,17 +258,17 @@ function renderOtpForm(opts: {
         <button type="submit" class="btn-secondary">Send a new code</button>
       </form>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
 </body>
 </html>`
 }
 
-const CSS = `
+const css = (): string => `
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
   .page-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: 420px; width: 100%; }
-  ${POWERED_BY_CSS}
+  ${poweredByCss()}
   .container { background: white; border-radius: 12px; padding: 40px; width: 100%; box-shadow: 0 2px 8px rgba(0,0,0,0.08); text-align: center; }
   h1 { font-size: 24px; margin-bottom: 8px; color: #111; }
   .subtitle { color: #666; margin-bottom: 20px; font-size: 15px; line-height: 1.5; }

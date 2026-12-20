@@ -10,12 +10,12 @@
  * CSRF token the global middleware checks.
  */
 import { ERROR_CSS, escapeHtml } from '@certified-app/shared'
-import { POWERED_BY_CSS, POWERED_BY_HTML } from './page-helpers.js'
+import { poweredByCss, poweredByHtml } from './page-helpers.js'
 
 /** Where the confirmation page posts its answer. */
 export const CONNECT_CONFIRM_PATH = '/auth/complete/connect'
 
-const EXTRA_CSS = `${POWERED_BY_CSS}
+const extraCss = (): string => `${poweredByCss()}
   p.lead { color: #333; font-size: 16px; line-height: 1.5; margin-bottom: 8px; word-break: break-word; }
   p.fine { color: #666; font-size: 14px; line-height: 1.5; margin-top: 8px; }
   .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
@@ -35,7 +35,7 @@ function page(title: string, body: string): string {
   <link rel="icon" href="/static/favicon.svg" media="(prefers-color-scheme: light)" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-dark.svg" media="(prefers-color-scheme: dark)" type="image/svg+xml">
   <title>${escapeHtml(title)}</title>
-  <style>${ERROR_CSS}${EXTRA_CSS}</style>
+  <style>${ERROR_CSS}${extraCss()}</style>
 </head>
 <body>
   <div class="page-wrap">
@@ -43,7 +43,7 @@ function page(title: string, body: string): string {
       <h1>${escapeHtml(title)}</h1>
       ${body}
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
 </body>
 </html>`

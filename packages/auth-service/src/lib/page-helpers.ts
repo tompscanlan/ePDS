@@ -21,24 +21,71 @@ const CERTIFIED_MARK_SVG = readFileSync(
   )
 
 /**
- * "Powered by Certified" footer rendered below the auth pages' card. Place
- * inside a flex-column wrapper alongside `.container`; the wrapper sets the
- * shared max-width so the footer lines up with the card edges.
+ * Whether the "Powered by Certified" footer is shown. Set once at startup
+ * from `EPDS_SHOW_POWERED_BY` (see `resolveShowPoweredBy`); on by default.
+ *
+ * This is a module setting, not a render option, because the footer sits on
+ * every auth page, including the shared error page that most routes call
+ * without any request context. A setting that each of those call sites had
+ * to pass along would show the footer again, silently, wherever one was
+ * missed, on a deployment that had turned it off.
  */
-export const POWERED_BY_HTML = `<a class="powered-by" href="https://certified.app/" target="_blank" rel="noopener noreferrer">
+let showPoweredBy = true
+
+export function setShowPoweredBy(show: boolean): void {
+  showPoweredBy = show
+}
+
+export function isPoweredByShown(): boolean {
+  return showPoweredBy
+}
+
+const TRUE_VALUES = new Set(['true', '1', 'yes', 'on'])
+const FALSE_VALUES = new Set(['false', '0', 'no', 'off'])
+
+/**
+ * Read `EPDS_SHOW_POWERED_BY`. Unset or empty keeps the default (shown).
+ * Anything that is not clearly yes or no is an error: a typo such as
+ * `flase` must not leave the footer on for an operator who meant to turn it
+ * off.
+ */
+export function resolveShowPoweredBy(raw: string | undefined): boolean {
+  const value = raw?.trim().toLowerCase()
+  if (!value) return true
+  if (TRUE_VALUES.has(value)) return true
+  if (FALSE_VALUES.has(value)) return false
+  throw new Error(
+    `Invalid EPDS_SHOW_POWERED_BY: must be true or false, got "${raw}"`,
+  )
+}
+
+/**
+ * "Powered by Certified" footer rendered below the auth pages' card, or an
+ * empty string when the operator turned it off. Place inside a flex-column
+ * wrapper alongside `.container`; the wrapper sets the shared max-width so
+ * the footer lines up with the card edges.
+ */
+export function poweredByHtml(): string {
+  if (!showPoweredBy) return ''
+  return `<a class="powered-by" href="https://certified.app/" target="_blank" rel="noopener noreferrer">
       <span>Powered by</span>
       ${CERTIFIED_MARK_SVG}
     </a>`
+}
 
 /**
- * CSS rules for the `.powered-by` link + Certified wordmark. Each page is
- * still responsible for its own `.page-wrap` width since card widths differ.
+ * CSS rules for the `.powered-by` link + Certified wordmark, or an empty
+ * string when the footer is off. Each page is still responsible for its own
+ * `.page-wrap` width since card widths differ.
  */
-export const POWERED_BY_CSS = `
+export function poweredByCss(): string {
+  if (!showPoweredBy) return ''
+  return `
   .powered-by { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; color: #999; font-size: 13px; text-decoration: none; }
   .powered-by:hover, .powered-by:focus, .powered-by:visited { color: #999; text-decoration: none; }
   .powered-by .certified-mark { height: 14px; width: auto; display: block; }
 `
+}
 
 export function renderOptionalStyleTag(css?: string | null): string {
   if (!css) return ''

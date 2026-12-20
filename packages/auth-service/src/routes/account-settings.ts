@@ -20,7 +20,7 @@ import { getDidByEmail } from '../lib/get-did-by-email.js'
 import { getHandleByDid } from '../lib/get-handle-by-did.js'
 import { ensurePdsUrl } from '../lib/pds-url.js'
 import { renderError } from '../lib/render-error.js'
-import { POWERED_BY_CSS, POWERED_BY_HTML } from '../lib/page-helpers.js'
+import { poweredByCss, poweredByHtml } from '../lib/page-helpers.js'
 import { type ConnectOnlyProvider } from '../lib/connect-only-providers.js'
 import { providerAuthorizationUrl } from '../lib/start-social-sign-in.js'
 import { hasVerifiedEmail } from '../lib/verified-email.js'
@@ -259,7 +259,7 @@ export function createAccountSettingsRouter(
   <link rel="icon" href="/static/favicon.svg" media="(prefers-color-scheme: light)" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-dark.svg" media="(prefers-color-scheme: dark)" type="image/svg+xml">
   <title>Verify Backup Email</title>
-  <style>${SETTINGS_CSS}</style>
+  <style>${settingsCss()}</style>
 </head>
 <body>
   <div class="page-wrap" style="max-width: 420px;">
@@ -272,7 +272,7 @@ export function createAccountSettingsRouter(
         <button type="submit" class="btn-primary-sm" style="padding: 12px 24px; font-size: 16px;">Confirm verification</button>
       </form>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
 </body>
 </html>`)
@@ -690,7 +690,7 @@ function renderSettingsPage(opts: {
   <link rel="icon" href="/static/favicon.svg" media="(prefers-color-scheme: light)" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-dark.svg" media="(prefers-color-scheme: dark)" type="image/svg+xml">
   <title>Account Settings</title>
-  <style>${SETTINGS_CSS}</style>
+  <style>${settingsCss()}</style>
 </head>
 <body>
   <div class="page-wrap">
@@ -759,7 +759,7 @@ function renderSettingsPage(opts: {
       </form>
     </section>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
 </body>
 </html>`
@@ -778,7 +778,7 @@ function renderDeletedPage(): string {
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .page-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: 420px; width: 100%; }
-    ${POWERED_BY_CSS}
+    ${poweredByCss()}
     .container { background: white; border-radius: 12px; padding: 40px; width: 100%; box-shadow: 0 2px 8px rgba(0,0,0,0.08); text-align: center; }
     h1 { font-size: 24px; margin-bottom: 12px; color: #111; }
     p { color: #666; font-size: 15px; line-height: 1.5; }
@@ -790,17 +790,17 @@ function renderDeletedPage(): string {
       <h1>Account Deleted</h1>
       <p>Your account and all associated data have been permanently deleted.</p>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
 </body>
 </html>`
 }
 
-const SETTINGS_CSS = `
+const settingsCss = (): string => `
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; padding: 40px 20px; }
   .page-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: 640px; margin: 0 auto; }
-  ${POWERED_BY_CSS}
+  ${poweredByCss()}
   .container { background: white; border-radius: 12px; padding: 32px; max-width: 640px; margin: 0 auto; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
   .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; border-bottom: 1px solid #eee; padding-bottom: 16px; }
   h1 { font-size: 24px; color: #111; }

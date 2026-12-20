@@ -39,9 +39,6 @@
  *   - Bridge reads epds_auth_flow cookie → auth_flow → HMAC-signed redirect
  */
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { type Router, type Request, type Response } from 'express'
 import {
   escapeHtml,
@@ -84,6 +81,8 @@ import { maskEmail } from '../lib/mask-email.js'
 import { FLOW_EMAIL_UNAVAILABLE_CODE } from '../lib/flow-email-plugin.js'
 import { ensurePdsUrl } from '../lib/pds-url.js'
 import {
+  isPoweredByShown,
+  poweredByHtml,
   renderOptionalStyleTag,
   renderFaviconTag,
 } from '../lib/page-helpers.js'
@@ -112,23 +111,13 @@ import {
 
 const logger = createLogger('auth:login-page')
 
-// Inline the Certified wordmark so CSS `color` can tint it via `currentColor`.
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const CERTIFIED_MARK_SVG = readFileSync(
-  path.resolve(
-    __dirname,
-    '..',
-    '..',
-    'public',
-    'certified-text-monochrome.svg',
-  ),
-  'utf8',
-)
-  .replace(/fill="#726A60"/g, 'fill="currentColor"')
-  .replace(
-    '<svg ',
-    '<svg class="certified-mark" aria-label="Certified" role="img" ',
-  )
+/**
+ * Footer rules for this page, which tints the link with the page's own
+ * `--muted-foreground`. The footer markup comes from page-helpers.
+ */
+const POWERED_BY_LOGIN_CSS = `.powered-by { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; color: var(--muted-foreground); font-size: 13px; text-decoration: none; cursor: pointer; }
+    .powered-by:hover, .powered-by:focus, .powered-by:visited { color: var(--muted-foreground); text-decoration: none; }
+    .powered-by .certified-mark { height: 14px; width: auto; display: block; }`
 
 /**
  * Reject URLs that aren't http(s) — keeps `javascript:` and other
@@ -1086,9 +1075,7 @@ export function renderLoginPage(input: {
     .terms-link { color: inherit; text-decoration: underline; cursor: pointer; }
     .terms-link:hover { color: #1A130F; }
     .terms-link:focus-visible { outline: 2px solid var(--focus-border, #2563eb); outline-offset: 2px; border-radius: 4px; }
-    .powered-by { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; color: var(--muted-foreground); font-size: 13px; text-decoration: none; cursor: pointer; }
-    .powered-by:hover, .powered-by:focus, .powered-by:visited { color: var(--muted-foreground); text-decoration: none; }
-    .powered-by .certified-mark { height: 14px; width: auto; display: block; }
+    ${isPoweredByShown() ? POWERED_BY_LOGIN_CSS : ''}
     /* Recovery-via-backup-email link. Shown by default; trusted clients
        hide it by setting --recovery-link-display: none in their injected
        branding.css. STANDALONE action: it shares the action cluster
@@ -1167,10 +1154,7 @@ export function renderLoginPage(input: {
 
     ${termsHtml}
 
-    <a class="powered-by" href="https://certified.app/" target="_blank" rel="noopener noreferrer">
-      <span>Powered by</span>
-      ${CERTIFIED_MARK_SVG}
-    </a>
+    ${poweredByHtml()}
   </div>
 
   ${renderEmailTypoGuardScript('form-send-otp', 'email')}

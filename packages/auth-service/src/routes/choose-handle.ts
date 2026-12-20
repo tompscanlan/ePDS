@@ -36,8 +36,8 @@ import { resolveClientBranding } from '../lib/client-metadata.js'
 import {
   renderOptionalStyleTag,
   renderFaviconTag,
-  POWERED_BY_CSS,
-  POWERED_BY_HTML,
+  poweredByCss,
+  poweredByHtml,
 } from '../lib/page-helpers.js'
 import { hasVerifiedEmail } from '../lib/verified-email.js'
 
@@ -570,7 +570,7 @@ export function renderChooseHandlePage(
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .page-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: max(420px, min(90vw, 600px)); width: 100%; }
-    ${POWERED_BY_CSS}
+    ${poweredByCss()}
     .container { background: white; border-radius: 12px; padding: 40px; width: 100%; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
     h1 { font-size: 24px; margin-bottom: 8px; color: #111; }
     .subtitle { color: #666; margin-bottom: 24px; font-size: 15px; line-height: 1.5; }
@@ -639,7 +639,7 @@ export function renderChooseHandlePage(
         <button type="submit" id="submit-btn" class="btn-primary">Create</button>
       </form>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
 
   <script>

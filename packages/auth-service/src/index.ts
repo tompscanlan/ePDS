@@ -32,6 +32,7 @@ import { createTestHooksRouter } from './routes/test-hooks.js'
 import { installTestGoogleTokenEndpoint } from './lib/test-google-token.js'
 import { resolveAuthPort } from './lib/resolve-port.js'
 import { createSecurityHeadersMiddleware } from './lib/security-headers.js'
+import { resolveShowPoweredBy, setShowPoweredBy } from './lib/page-helpers.js'
 import {
   validateOtpCharset,
   validateOtpLength,
@@ -46,6 +47,7 @@ export function createAuthService(config: AuthServiceConfig): {
   ctx: AuthServiceContext
 } {
   const ctx = new AuthServiceContext(config)
+  setShowPoweredBy(config.showPoweredBy ?? true)
   const app = express()
   app.set('trust proxy', 1)
 
@@ -210,6 +212,7 @@ async function main() {
     termsOfServiceUrl: process.env.PDS_TERMS_OF_SERVICE_URL || undefined,
     privacyPolicyUrl: process.env.PDS_PRIVACY_POLICY_URL || undefined,
     legalEntityName: process.env.PDS_LEGAL_ENTITY_NAME || undefined,
+    showPoweredBy: resolveShowPoweredBy(process.env.EPDS_SHOW_POWERED_BY),
   }
 
   logger.info(

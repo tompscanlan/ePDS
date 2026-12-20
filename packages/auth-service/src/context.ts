@@ -49,6 +49,11 @@ export interface AuthServiceConfig {
    * line falls back to "the Terms of Use and Privacy Policy".
    */
   legalEntityName?: string
+  /**
+   * Show the "Powered by Certified" footer on the auth pages. Default true
+   * (also when unset); `EPDS_SHOW_POWERED_BY=false` turns it off.
+   */
+  showPoweredBy?: boolean
 }
 
 const logger = createLogger('auth-service')

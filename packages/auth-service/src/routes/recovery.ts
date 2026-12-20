@@ -24,8 +24,8 @@ import { resolveClientBranding } from '../lib/client-metadata.js'
 import {
   renderOptionalStyleTag,
   renderFaviconTag,
-  POWERED_BY_CSS,
-  POWERED_BY_HTML,
+  poweredByCss,
+  poweredByHtml,
 } from '../lib/page-helpers.js'
 import { renderError } from '../lib/render-error.js'
 import { AUTH_FLOW_COOKIE, AUTH_FLOW_TTL_MS } from '../lib/auth-flow.js'
@@ -336,7 +336,7 @@ export function renderRecoveryForm(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${renderFaviconTag(opts.customFaviconUrl, opts.customFaviconUrlDark)}
   <title>Account Recovery</title>
-  <style>${CSS}</style>${renderOptionalStyleTag(opts.customCss)}
+  <style>${css()}</style>${renderOptionalStyleTag(opts.customCss)}
 </head>
 <body>
   <div class="page-wrap">
@@ -358,7 +358,7 @@ export function renderRecoveryForm(opts: {
       </form>
       <a href="${backHref}" class="btn-secondary">Back to sign in</a>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
   <script>
     (function() {
@@ -432,7 +432,7 @@ export function renderRecoveryOtpForm(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${renderFaviconTag(opts.customFaviconUrl, opts.customFaviconUrlDark)}
   <title>Enter recovery code</title>
-  <style>${CSS}</style>${renderOptionalStyleTag(opts.customCss)}
+  <style>${css()}</style>${renderOptionalStyleTag(opts.customCss)}
 </head>
 <body>
   <div class="page-wrap">
@@ -470,7 +470,7 @@ export function renderRecoveryOtpForm(opts: {
       </form>
       <a href="${backHref}" class="btn-secondary">Back to sign in</a>
     </div>
-    ${POWERED_BY_HTML}
+    ${poweredByHtml()}
   </div>
   <script>
     (function() {
@@ -501,11 +501,11 @@ export function renderRecoveryOtpForm(opts: {
 </html>`
 }
 
-const CSS = `
+const css = (): string => `
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
   .page-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: 420px; width: 100%; }
-  ${POWERED_BY_CSS}
+  ${poweredByCss()}
   .container { background: white; border-radius: 12px; padding: 40px; width: 100%; box-shadow: 0 2px 8px rgba(0,0,0,0.08); text-align: center; }
   h1 { font-size: 24px; margin-bottom: 8px; color: #111; }
   .subtitle { color: #666; margin-bottom: 20px; font-size: 15px; line-height: 1.5; }

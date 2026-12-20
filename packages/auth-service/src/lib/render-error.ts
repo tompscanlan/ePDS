@@ -1,5 +1,5 @@
 import { renderError as renderSharedError } from '@certified-app/shared'
-import { POWERED_BY_CSS, POWERED_BY_HTML } from './page-helpers.js'
+import { poweredByCss, poweredByHtml } from './page-helpers.js'
 
 export interface AuthRenderErrorOptions {
   title?: string
@@ -37,8 +37,8 @@ export function renderError(
       : titleOrOptions
   return renderSharedError(message, {
     title: opts.title ?? 'Error',
-    extraCss: POWERED_BY_CSS,
-    bodyExtra: POWERED_BY_HTML,
+    extraCss: poweredByCss(),
+    bodyExtra: poweredByHtml(),
     startOverHref: opts.startOverHref,
     startOverLabel: opts.startOverLabel,
   })
