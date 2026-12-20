@@ -18,7 +18,11 @@ vi.mock('../client-metadata.js', () => ({
   resolveClientMetadata: resolveClientMetadataMock,
 }))
 
-import { resolveStartOverHref, sanitiseHttpUrl } from '../start-over-href.js'
+import {
+  resolveReturnToApp,
+  resolveStartOverHref,
+  sanitiseHttpUrl,
+} from '../start-over-href.js'
 
 const CLIENT_ID = 'https://demo.example/client-metadata.json'
 
@@ -143,5 +147,36 @@ describe('resolveStartOverHref', () => {
     // production, but defence in depth.)
     const got = await resolveStartOverHref('not-a-url', silentLogger)
     expect(got).toBeNull()
+  })
+})
+
+describe('resolveReturnToApp', () => {
+  it('gives the client_uri and the client_name from the same metadata', async () => {
+    resolveClientMetadataMock.mockResolvedValueOnce({
+      client_name: '  Demo App ',
+      client_uri: 'https://demo.example/home',
+    })
+    expect(await resolveReturnToApp(CLIENT_ID, silentLogger)).toEqual({
+      href: 'https://demo.example/home',
+      name: 'Demo App',
+    })
+  })
+
+  it('falls back to the client origin, with no name when none is published', async () => {
+    resolveClientMetadataMock.mockResolvedValueOnce({ client_name: '   ' })
+    expect(await resolveReturnToApp(CLIENT_ID, silentLogger)).toEqual({
+      href: 'https://demo.example/',
+      name: null,
+    })
+  })
+
+  it('is null when the lookup throws, or there is no safe address', async () => {
+    resolveClientMetadataMock.mockRejectedValueOnce(new Error('network blip'))
+    expect(await resolveReturnToApp(CLIENT_ID, silentLogger)).toBeNull()
+    resolveClientMetadataMock.mockResolvedValueOnce({
+      client_name: 'Demo',
+      client_uri: 'javascript:alert(1)',
+    })
+    expect(await resolveReturnToApp('not-a-url', silentLogger)).toBeNull()
   })
 })

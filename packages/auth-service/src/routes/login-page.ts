@@ -89,6 +89,12 @@ import {
 import { renderError } from '../lib/render-error.js'
 import { cleanExit } from '../lib/clean-exit.js'
 import {
+  BACK_TO_APP_CSS,
+  renderBackToAppLink,
+  resolveBackToApp,
+  type BackToApp,
+} from '../lib/back-to-app.js'
+import {
   EMAIL_TYPO_GUARD_CSS,
   renderEmailTypoGuardMarkup,
   renderEmailTypoGuardScript,
@@ -729,6 +735,7 @@ export function createLoginPageRouter(
         initialStep,
         signup,
         otpAlreadySent,
+        backToApp: await resolveBackToApp(effectiveClientId),
         csrfToken: res.locals.csrfToken,
         authBasePath: '/api/auth',
         pdsPublicUrl: ctx.config.pdsPublicUrl,
@@ -907,6 +914,12 @@ export function renderLoginPage(input: {
   flowEmailMasked?: string | null
   initialStep: 'email' | 'otp'
   /**
+   * Way back to the app the person came from, shown under the form on the
+   * email and code steps. Null (or absent) for a client we cannot name a
+   * safe address for: then there is no link.
+   */
+  backToApp?: BackToApp | null
+  /**
    * The client asked for sign-up (`prompt=create`). The email step is then
    * titled "Create your account", with a line for people who already have
    * one; it works the same either way.
@@ -1076,6 +1089,7 @@ export function renderLoginPage(input: {
     .terms-link:hover { color: #1A130F; }
     .terms-link:focus-visible { outline: 2px solid var(--focus-border, #2563eb); outline-offset: 2px; border-radius: 4px; }
     ${isPoweredByShown() ? POWERED_BY_LOGIN_CSS : ''}
+    ${opts.backToApp ? BACK_TO_APP_CSS : ''}
     /* Recovery-via-backup-email link. Shown by default; trusted clients
        hide it by setting --recovery-link-display: none in their injected
        branding.css. STANDALONE action: it shares the action cluster
@@ -1150,6 +1164,7 @@ export function renderLoginPage(input: {
       <a href="/auth/recover?request_uri=${encodeURIComponent(opts.pdsPublicUrl + '/placeholder')}"
          class="recovery-link" id="recovery-link">Recover with backup email</a>
     </div>
+    ${renderBackToAppLink(opts.backToApp)}
     </div>
 
     ${termsHtml}

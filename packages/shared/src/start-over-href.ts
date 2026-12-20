@@ -31,11 +31,40 @@ export async function resolveStartOverHref(
   clientId: string,
   logger: Pick<Logger, 'error' | 'warn'>,
 ): Promise<string | null> {
+  return (await resolveReturnToApp(clientId, logger))?.href ?? null
+}
+
+/** Where a "back to the app" control goes, and what to call the app. */
+export interface ReturnToApp {
+  /** A safe http(s) URL: the client's `client_uri`, else its origin. */
+  href: string
+  /** The client's `client_name`, or null when it publishes none. */
+  name: string | null
+}
+
+/**
+ * The app a person came from, for any page that offers a way back to it:
+ * `href` as `resolveStartOverHref` resolves it, plus the client's name from
+ * the same metadata. Null when there is nowhere safe to send them. The
+ * one place that knows how the target and the name are chosen, so the
+ * error pages' "Return to <app>" buttons and the sign-in pages' "Back to
+ * <app>" link cannot disagree.
+ */
+export async function resolveReturnToApp(
+  clientId: string,
+  logger: Pick<Logger, 'error' | 'warn'>,
+): Promise<ReturnToApp | null> {
   try {
     const metadata = await resolveClientMetadata(clientId)
-    const fromMetadata = sanitiseHttpUrl(metadata.client_uri)
-    if (fromMetadata) return fromMetadata
-    return sanitiseHttpUrl(safeOrigin(clientId))
+    const href =
+      sanitiseHttpUrl(metadata.client_uri) ??
+      sanitiseHttpUrl(safeOrigin(clientId))
+    if (!href) return null
+    const name =
+      typeof metadata.client_name === 'string'
+        ? metadata.client_name.trim()
+        : ''
+    return { href, name: name || null }
   } catch (err) {
     logger.warn(
       { err, clientId },
