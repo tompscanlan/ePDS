@@ -72,6 +72,7 @@ import {
 } from './cookie-domain.js'
 import { createChooserEnrichmentMiddleware } from './chooser-enrichment.js'
 import { createUpstreamFaviconMiddleware } from './upstream-favicon.js'
+import { createAuthorizeErrorPageMiddleware } from './authorize-error-page.js'
 import { createAuthUiGuard } from './auth-ui-guard.js'
 import { loadDeviceAccountEmails } from './lib/device-accounts.js'
 import { handleCallbackError } from './lib/epds-callback-error.js'
@@ -960,6 +961,25 @@ async function main() {
     const insertIdx = findInsertionIndex(faviconStack)
     faviconStack.splice(insertIdx, 0, faviconLayer)
     logger.info({ insertIdx }, 'Upstream favicon middleware installed')
+  }
+
+  // Upstream's stock error page on /oauth/authorize has no way back to the
+  // app. Replace it with our own error page and a "Return to <app>" button
+  // (see authorize-error-page.ts). Post-compression placement, like the
+  // favicon middleware above.
+  pds.app.use(
+    createAuthorizeErrorPageMiddleware({
+      resolveClientIdFromRequestUri,
+      logger,
+    }),
+  )
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- accessing Express internal _router stack
+  const errorPageStack = (pds.app as any)._router?.stack
+  if (errorPageStack) {
+    const errorPageLayer = errorPageStack.pop()
+    const insertIdx = findInsertionIndex(errorPageStack)
+    errorPageStack.splice(insertIdx, 0, errorPageLayer)
+    logger.info({ insertIdx }, 'Authorize error page middleware installed')
   }
 
   // Serve /static/favicon*.svg from packages/pds-core/public so the
