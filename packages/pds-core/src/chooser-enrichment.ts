@@ -91,6 +91,40 @@ export const MATCH_CHOOSER_ROW_JS = `function matchChooserRow(own, byHandle, byD
   }`
 
 /**
+ * The request the chooser's "Sign out" link sends, as plain ES5 source inlined
+ * into the injected script and also evaluated by its tests, which send what
+ * it returns to the real provider API. The provider accepts an API call only
+ * if it is a same-origin fetch with the CSRF cookie echoed in a header, so
+ * `mode: 'same-origin'` is required: a plain fetch() sends
+ * `Sec-Fetch-Mode: cors` and the provider answers 400.
+ */
+export const SIGN_OUT_REQUEST_JS = `var API_PREFIX = '/@atproto/oauth-provider/~api';
+  var CSRF_COOKIE = 'csrf-token';
+  var CSRF_HEADER = 'x-csrf-token';
+  function readCookie(name, cookies) {
+    var parts = String(cookies || '').split('; ');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq > 0 && parts[i].slice(0, eq) === name) {
+        return decodeURIComponent(parts[i].slice(eq + 1));
+      }
+    }
+    return '';
+  }
+  function signOutRequest(did, cookies) {
+    return {
+      url: API_PREFIX + '/sign-out',
+      init: {
+        method: 'POST',
+        mode: 'same-origin',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': readCookie(CSRF_COOKIE, cookies) },
+        body: JSON.stringify({ did: did }),
+      },
+    };
+  }`
+
+/**
  * Build the post-hydration enrichment script injected into `/account*`
  * HTML responses. Returns a JS source string that will run in the
  * browser with the SPA's origin.
@@ -355,19 +389,7 @@ export function buildChooserEnrichmentScript(): string {
   // the bundle's own client does). Add a small "Sign out" button under each
   // account row that calls it, then show what is left: the chooser again,
   // or the auth-service email form when no account remains.
-  var API_PREFIX = '/@atproto/oauth-provider/~api';
-  var CSRF_COOKIE = 'csrf-token';
-  var CSRF_HEADER = 'x-csrf-token';
-  function readCookie(name) {
-    var parts = (document.cookie || '').split('; ');
-    for (var i = 0; i < parts.length; i++) {
-      var eq = parts[i].indexOf('=');
-      if (eq > 0 && parts[i].slice(0, eq) === name) {
-        return decodeURIComponent(parts[i].slice(eq + 1));
-      }
-    }
-    return '';
-  }
+  ${SIGN_OUT_REQUEST_JS}
   function signOutLabel() {
     var lang = ((document.documentElement && document.documentElement.lang) ||
       navigator.language || 'en').toLowerCase();
@@ -391,12 +413,8 @@ export function buildChooserEnrichmentScript(): string {
       e.preventDefault();
       e.stopPropagation();
       btn.disabled = true;
-      fetch(API_PREFIX + '/sign-out', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-csrf-token': readCookie(CSRF_COOKIE) },
-        body: JSON.stringify({ did: did }),
-      }).then(function (res) {
+      var req = signOutRequest(did, document.cookie);
+      fetch(req.url, req.init).then(function (res) {
         if (!res.ok) throw new Error('sign-out ' + res.status);
         var left = (captured || []).filter(function (s) {
           var a = s && s.account;

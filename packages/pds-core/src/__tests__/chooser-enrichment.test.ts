@@ -9,6 +9,7 @@ import {
   isChooserRequest,
   MATCH_CHOOSER_ROW_JS,
   sha256Base64,
+  SIGN_OUT_REQUEST_JS,
 } from '../chooser-enrichment.js'
 
 describe('buildChooserEnrichmentScript (HYPER-268)', () => {
@@ -586,10 +587,11 @@ describe('buildChooserEnrichmentScript sign-up, sign-out and another-account reb
   it('adds a "Sign out" button under each account that calls the provider API', () => {
     const script = buildChooserEnrichmentScript()
     expect(script).toContain("'/@atproto/oauth-provider/~api'")
-    expect(script).toContain("API_PREFIX + '/sign-out'")
-    expect(script).toContain("var CSRF_COOKIE = 'csrf-token'")
-    expect(script).toContain("'x-csrf-token': readCookie(CSRF_COOKIE)")
-    expect(script).toContain('JSON.stringify({ did: did })')
+    // The request itself is SIGN_OUT_REQUEST_JS, which
+    // chooser-signout-provider.test.ts sends to the real provider API.
+    expect(script).toContain(SIGN_OUT_REQUEST_JS)
+    expect(script).toContain('signOutRequest(did, document.cookie)')
+    expect(script).toContain('fetch(req.url, req.init)')
     expect(script).toContain("row.dataset.epdsSignout = '1'")
     // With no account left, go to the auth-service email form.
     expect(script).toContain('left.length === 0 && authOrigin')
