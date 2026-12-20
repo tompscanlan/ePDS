@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import {
   appendScriptHashToCsp,
@@ -45,9 +46,7 @@ describe('buildChooserEnrichmentScript (HYPER-268)', () => {
 
 describe('which account a chooser row names', () => {
   type Info = { email: string; did: string }
-  const match = new Function(
-    `${MATCH_CHOOSER_ROW_JS}; return matchChooserRow`,
-  )() as (
+  const match = runInNewContext(`${MATCH_CHOOSER_ROW_JS}; matchChooserRow`) as (
     own: string,
     byHandle: Record<string, Info>,
     byDid: Record<string, Info>,
