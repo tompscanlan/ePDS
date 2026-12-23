@@ -34,6 +34,10 @@ import { resolveAuthPort } from './lib/resolve-port.js'
 import { createSecurityHeadersMiddleware } from './lib/security-headers.js'
 import { resolveShowPoweredBy, setShowPoweredBy } from './lib/page-helpers.js'
 import {
+  operatorLogoOrigin,
+  resolveOperatorBrand,
+} from './lib/operator-brand.js'
+import {
   validateOtpCharset,
   validateOtpLength,
 } from './lib/otp-config-validation.js'
@@ -118,11 +122,13 @@ export function createAuthService(config: AuthServiceConfig): {
   // The authFlowLookup hook covers back-navigation from recovery where
   // the URL carries only request_uri — we still want the client's
   // origin in img-src, so fall back to the clientId stored in the
-  // persisted auth_flow row.
+  // persisted auth_flow row. The operator's own logo (PDS_LOGO_URL) can
+  // live on any host, so its origin is allowed too.
   app.use(
     createSecurityHeadersMiddleware({
       authFlowLookup: (requestUri) =>
         ctx.db.getAuthFlowByRequestUri(requestUri)?.clientId ?? null,
+      operatorLogoOrigin: operatorLogoOrigin(config.operator),
     }),
   )
 
@@ -214,6 +220,8 @@ async function main() {
     legalEntityName: process.env.PDS_LEGAL_ENTITY_NAME || undefined,
     showPoweredBy: resolveShowPoweredBy(process.env.EPDS_SHOW_POWERED_BY),
     newAccountNote: process.env.EPDS_NEW_ACCOUNT_NOTE?.trim() || undefined,
+    // The stock PDS's own settings for its pages, reused like the legal links.
+    operator: resolveOperatorBrand(process.env, logger),
   }
 
   logger.info(

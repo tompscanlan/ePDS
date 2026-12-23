@@ -1,5 +1,6 @@
 import { createLogger, EpdsDb } from '@certified-app/shared'
 import { EmailSender } from './email/sender.js'
+import type { OperatorBrand } from './lib/operator-brand.js'
 
 export interface AuthServiceConfig {
   hostname: string
@@ -60,6 +61,11 @@ export interface AuthServiceConfig {
    * is shown.
    */
   newAccountNote?: string
+  /**
+   * The operator's own name and logo, shown on the login page when the app
+   * has no logo. Unset: the Certified logo.
+   */
+  operator?: OperatorBrand
 }
 
 const logger = createLogger('auth-service')

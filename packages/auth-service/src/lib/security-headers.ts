@@ -18,12 +18,24 @@
  * Build the `img-src` directive for the auth-service's CSP. Always
  * includes `'self'` and `data:`. If a `client_id` is supplied AND it
  * parses as a URL with a non-`null` origin, that origin is appended so
- * the client's branded logo can render.
+ * the client's branded logo can render. `operatorLogoOrigin` (the origin of
+ * the operator's own logo, when set) is appended after it.
  *
  * Returns just the directive value (without the `img-src` keyword) so
  * the caller can splice it into a full CSP string.
  */
-export function buildImgSrcDirective(clientId?: string | null): string {
+export function buildImgSrcDirective(
+  clientId?: string | null,
+  operatorLogoOrigin?: string | null,
+): string {
+  const client = buildClientImgSrc(clientId)
+  if (!operatorLogoOrigin || client.split(' ').includes(operatorLogoOrigin)) {
+    return client
+  }
+  return `${client} ${operatorLogoOrigin}`
+}
+
+function buildClientImgSrc(clientId?: string | null): string {
   const baseline = "'self' data:"
   if (!clientId || typeof clientId !== 'string') return baseline
   try {
@@ -42,8 +54,11 @@ export function buildImgSrcDirective(clientId?: string | null): string {
  * auth-service. Composed of fixed directives plus a dynamically
  * computed `img-src`.
  */
-export function buildAuthServiceCsp(clientId?: string | null): string {
-  const imgSrc = buildImgSrcDirective(clientId)
+export function buildAuthServiceCsp(
+  clientId?: string | null,
+  operatorLogoOrigin?: string | null,
+): string {
+  const imgSrc = buildImgSrcDirective(clientId, operatorLogoOrigin)
   return [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
@@ -82,6 +97,8 @@ export type AuthFlowClientIdLookup = (requestUri: string) => string | null
 
 export interface CreateSecurityHeadersMiddlewareOptions {
   authFlowLookup?: AuthFlowClientIdLookup
+  /** Origin of the operator's own logo (see lib/operator-brand.ts), if any. */
+  operatorLogoOrigin?: string | null
 }
 
 /** Minimal Express middleware `next()` callback. */
@@ -133,7 +150,7 @@ export function resolveClientIdForCsp(
 export function createSecurityHeadersMiddleware(
   options: CreateSecurityHeadersMiddlewareOptions = {},
 ) {
-  const { authFlowLookup } = options
+  const { authFlowLookup, operatorLogoOrigin } = options
   return function securityHeadersMiddleware(
     req: SecurityHeadersRequest,
     res: SecurityHeadersResponse,
@@ -144,7 +161,10 @@ export function createSecurityHeadersMiddleware(
     res.setHeader('Referrer-Policy', 'no-referrer')
 
     const clientId = resolveClientIdForCsp(req, authFlowLookup)
-    res.setHeader('Content-Security-Policy', buildAuthServiceCsp(clientId))
+    res.setHeader(
+      'Content-Security-Policy',
+      buildAuthServiceCsp(clientId, operatorLogoOrigin),
+    )
     res.setHeader(
       'Strict-Transport-Security',
       'max-age=63072000; includeSubDomains; preload',

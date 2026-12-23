@@ -90,6 +90,11 @@ import {
   renderOptionalStyleTag,
   renderFaviconTag,
 } from '../lib/page-helpers.js'
+import {
+  OPERATOR_BRAND_CSS,
+  renderOperatorBrandHtml,
+  type OperatorBrand,
+} from '../lib/operator-brand.js'
 import { renderError } from '../lib/render-error.js'
 import { cleanExit } from '../lib/clean-exit.js'
 import {
@@ -754,6 +759,7 @@ export function createLoginPageRouter(
         csrfToken: res.locals.csrfToken,
         authBasePath: '/api/auth',
         pdsPublicUrl: ctx.config.pdsPublicUrl,
+        operator: ctx.config.operator,
         termsOfServiceUrl: ctx.config.termsOfServiceUrl,
         privacyPolicyUrl: ctx.config.privacyPolicyUrl,
         legalEntityName: ctx.config.legalEntityName,
@@ -959,6 +965,11 @@ export function renderLoginPage(input: {
   handoffState?: string | null
   /** OAuth issuer from pds-core; the hand-off omits `iss` without it. */
   handoffIssuer?: string | null
+  /**
+   * The server operator's name and logo, shown at the top when the app has
+   * no logo of its own. Without it the page shows the Certified logo there.
+   */
+  operator?: OperatorBrand | null
   termsOfServiceUrl?: string
   privacyPolicyUrl?: string
   legalEntityName?: string
@@ -985,11 +996,15 @@ export function renderLoginPage(input: {
   // construction, whatever the caller passed.
   const opts = input.flowEmailMasked ? { ...input, loginHint: '' } : input
   const b = opts.branding
-  const appName = b.client_name || opts.clientName || 'Certified'
+  const appName =
+    b.client_name || opts.clientName || opts.operator?.name || 'Certified'
   const brandColor = resolveBrandColor(b.brand_color)
+  // The app's own logo, else the operator's logo and name, else Certified's.
+  const operatorHtml = b.logo_uri ? '' : renderOperatorBrandHtml(opts.operator)
   const logoHtml = b.logo_uri
     ? `<img src="${escapeHtml(b.logo_uri)}" alt="${escapeHtml(appName)}" class="client-logo">`
-    : `<img src="/static/certified-brandmark.svg" alt="Certified" class="client-logo">`
+    : operatorHtml ||
+      `<img src="/static/certified-brandmark.svg" alt="Certified" class="client-logo">`
 
   const emailHeading = opts.signup
     ? 'Create your account'
@@ -1055,7 +1070,7 @@ export function renderLoginPage(input: {
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--page-bg); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; color: #1A130F; }
     .page-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: 497px; width: 100%; }
     .container { background: var(--card-bg); padding: 64px 48px 40px; width: 100%; text-align: center; border-radius: 20px; border: 1px solid var(--card-border); box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
-    .client-logo { max-height: 48px; max-width: 48px; margin: 0 auto 56px; display: block; }
+    .client-logo { max-height: 48px; max-width: 48px; margin: 0 auto 56px; display: block; }${operatorHtml ? `\n    ${OPERATOR_BRAND_CSS}` : ''}
     h1 { font-size: 32px; line-height: 38px; font-weight: 500; margin-bottom: 40px; color: #1A130F; letter-spacing: -0.01em; }
     .subtitle { color: #6b6b6b; margin-bottom: 28px; font-size: 15px; line-height: 1.5; }
     .signup-note { margin-top: -28px; text-align: center; }

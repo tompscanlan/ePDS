@@ -180,6 +180,18 @@ card when both `PDS_TERMS_OF_SERVICE_URL` and `PDS_PRIVACY_POLICY_URL`
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PDS_LEGAL_ENTITY_NAME` | Optional. When set, the login-page terms line reads "By signing in, you agree to **\<name\>'s** Terms of Use and Privacy Policy." When unset, falls back to "By signing in, you agree to **the** Terms of Use and Privacy Policy." Auth-service only — pds-core does not read this. |
 
+### Operator name and logo
+
+The top of the sign-in page shows the logo of the app the person came from
+(`logo_uri` in its client metadata). For an app without one, set these two so the
+page shows who runs the server instead of the Certified logo. They are the
+stock PDS's own settings: set on pds-core, they also change its pages.
+
+| Variable           | Description                                                                                                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PDS_SERVICE_NAME` | Optional. Your name, shown beside the logo (or alone, without one).                                                                                                                                                 |
+| `PDS_LOGO_URL`     | Optional. Public `http(s)` address of your logo, shown at 48 by 48 pixels at most, so a square image works best. Its origin is added to the page's `img-src`. Any other value is ignored with a warning at startup. |
+
 ### "Powered by Certified" footer
 
 Every auth-service page (sign-in, recovery, handle picker, account settings,

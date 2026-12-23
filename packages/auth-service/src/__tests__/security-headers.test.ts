@@ -37,6 +37,36 @@ describe('buildImgSrcDirective', () => {
   })
 })
 
+describe("the operator's logo origin in img-src", () => {
+  const LOGO = 'https://logos.example.com'
+
+  it('is added after the client origin', () => {
+    expect(
+      buildImgSrcDirective('https://app.example.com/client.json', LOGO),
+    ).toBe(`'self' data: https://app.example.com ${LOGO}`)
+    expect(buildImgSrcDirective(null, LOGO)).toBe(`'self' data: ${LOGO}`)
+  })
+
+  it('is not repeated when the client lives on the same origin', () => {
+    expect(buildImgSrcDirective(`${LOGO}/client.json`, LOGO)).toBe(
+      `'self' data: ${LOGO}`,
+    )
+  })
+
+  it('reaches the header the middleware sets', () => {
+    const setHeader = vi.fn()
+    createSecurityHeadersMiddleware({ operatorLogoOrigin: LOGO })(
+      { query: {} },
+      { setHeader },
+      () => undefined,
+    )
+    expect(setHeader).toHaveBeenCalledWith(
+      'Content-Security-Policy',
+      buildAuthServiceCsp(null, LOGO),
+    )
+  })
+})
+
 describe('buildAuthServiceCsp', () => {
   it('builds a complete CSP with the dynamic img-src baked in', () => {
     expect(buildAuthServiceCsp()).toBe(
