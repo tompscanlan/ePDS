@@ -68,6 +68,7 @@ the PDS accepts, since every sign-up would then be refused.
 | `PDS_EMAIL_FROM_ADDRESS`                    | Sender address for PDS emails                                                                                                                         |
 | `PDS_BLOBSTORE_DISK_LOCATION`               | Path to blob storage directory (default `/data/blobs`)                                                                                                |
 | `EPDS_INVITE_CODE`                          | Pre-generated invite code for account creation (see [deployment.md](deployment.md#invite-codes))                                                      |
+| `EPDS_INVITE_CONTACT_EMAIL`                 | Optional. Address shown to new people when sign-up is full (see [deployment.md](deployment.md#invite-codes))                                          |
 | `PDS_INVITE_REQUIRED`                       | Whether invite codes are required for account creation (default `true`)                                                                               |
 
 ### Spaces migration (background PLC writer)

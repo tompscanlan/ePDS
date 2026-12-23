@@ -261,6 +261,14 @@ Set it as `EPDS_INVITE_CODE` on pds-core (Railway example):
 railway variable set EPDS_INVITE_CODE=<code> -s '@certified-app/pds-core'
 ```
 
+To let in a limited number of people, choose a small `useCount` and set
+`EPDS_INVITE_CONTACT_EMAIL` as well: once the uses are gone, new people are told
+that sign-up is full and whom to write to. People who already have an account
+sign in as before. A disabled or unknown code, and any other failure, is
+answered as before ("Account creation failed. Please try again.", or an error
+to the app when it skips the handle picker), and so is a full sign-up without
+the setting.
+
 ### Option 2: Disable invite codes (simpler, less secure)
 
 For test or development environments, you can disable the invite code

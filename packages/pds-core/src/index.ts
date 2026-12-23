@@ -59,6 +59,11 @@ import {
 } from '@certified-app/shared'
 import { shouldRewriteSecFetchSite } from './lib/sec-fetch-site-rewrite.js'
 import {
+  isSignupFull,
+  renderSignupFullPage,
+  resolveInviteContactEmail,
+} from './lib/signup-full.js'
+import {
   findInsertionIndex,
   installCssInjectionMiddleware,
 } from './lib/client-css-injection.js'
@@ -156,6 +161,34 @@ async function main() {
   const signupAllowConsentSkip =
     process.env.PDS_SIGNUP_ALLOW_CONSENT_SKIP === 'true' ||
     process.env.PDS_SIGNUP_ALLOW_CONSENT_SKIP === '1'
+
+  // Whom to write to when sign-up is full. Unset, a full sign-up gets the
+  // same message as any other failure.
+  const inviteContactEmail = resolveInviteContactEmail(
+    process.env.EPDS_INVITE_CONTACT_EMAIL,
+    logger,
+  )
+
+  /**
+   * Answer a failed account creation with the "sign-up is full" page when the
+   * invite code has no uses left (lib/signup-full.ts). Resolves to false,
+   * sending nothing, for every other failure.
+   */
+  async function sendIfSignupFull(
+    err: unknown,
+    res: express.Response,
+  ): Promise<boolean> {
+    const full = await isSignupFull({
+      accountManager: ctx.accountManager,
+      err,
+      inviteCode: process.env.EPDS_INVITE_CODE,
+      contactEmail: inviteContactEmail,
+      logger,
+    })
+    if (!full || !inviteContactEmail) return false
+    res.status(403).type('html').send(renderSignupFullPage(inviteContactEmail))
+    return true
+  }
 
   pds.app.get('/oauth/epds-callback', async (req, res) => {
     // We use `as any` casts for branded OAuth types (RequestUri, Code, etc.)
@@ -416,6 +449,7 @@ async function main() {
             )
             return
           }
+          if (await sendIfSignupFull(createErr, res)) return
           logger.error(
             { err: createErr, handle: chosenHandle },
             'createAccount failed',
@@ -465,6 +499,7 @@ async function main() {
             logger.info({ did, email, handle: randomHandle }, 'Created account')
             break
           } catch (createErr: unknown) {
+            if (await sendIfSignupFull(createErr, res)) return
             if (attempt === 2) throw createErr
             logger.warn(
               { err: createErr, attempt },

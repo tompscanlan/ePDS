@@ -148,15 +148,24 @@ deployed.
 
 Methods accessed on the PDS-level account manager:
 
-| Method                     | Usage                         | Assumed return type       |
-| -------------------------- | ----------------------------- | ------------------------- |
-| `getAccountByEmail(email)` | DID lookup for email          | `{ did: string } \| null` |
-| `getAccount(handleOrDid)`  | Polymorphic handle/DID lookup | `{ did, email } \| null`  |
+| Method                          | Usage                         | Assumed return type                      |
+| ------------------------------- | ----------------------------- | ---------------------------------------- |
+| `getAccountByEmail(email)`      | DID lookup for email          | `{ did: string } \| null`                |
+| `getAccount(handleOrDid)`       | Polymorphic handle/DID lookup | `{ did, email } \| null`                 |
+| `getInviteCodesUses(codes)`     | Who used the sign-up code     | `{ [code]: { usedBy }[] }`               |
+| `getInvitedByForAccounts(dids)` | That code's number of uses    | `{ [did]: { code, available, uses[] } }` |
 
 **Note:** There are **two different `accountManager` instances** in play:
 `pds.ctx.accountManager` (PDS-level, manages the SQLite account table) and
 `provider.accountManager` (OAuth-provider-level, manages OAuth sessions).
 The code assumes these are kept in sync by the upstream PDS.
+
+The two invite methods serve one page (`lib/signup-full.ts`, only with
+`EPDS_INVITE_CONTACT_EMAIL` set). It also relies on two unstated facts: a
+refused code is an XRPC error whose `customErrorName` is `InvalidInviteCode`,
+kept as `cause` when the OAuth store wraps it, and `available` is the code's
+total number of uses, not what is left. If either changes, a full sign-up gets
+the general "Account creation failed" message again; no account is affected.
 
 ### 19. Direct `account` table read in the email-confirmation backfill
 
