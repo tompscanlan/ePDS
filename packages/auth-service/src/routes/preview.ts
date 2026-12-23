@@ -48,7 +48,7 @@ import {
   getClientFaviconUrlDark,
 } from '../lib/client-metadata.js'
 import { renderLoginPage } from './login-page.js'
-import { renderChooseHandlePage } from './choose-handle.js'
+import { newAccountNote, renderChooseHandlePage } from './choose-handle.js'
 import { renderRecoveryForm, renderRecoveryOtpForm } from './recovery.js'
 
 const logger = createLogger('auth:preview')
@@ -270,7 +270,8 @@ export function createPreviewRouter(ctx: AuthServiceContext): Router {
   })
 
   router.get('/preview/choose-handle', async (req: Request, res: Response) => {
-    const { metadata, css, faviconUrl, faviconUrlDark } = await getBranding(req)
+    const { clientId, metadata, css, faviconUrl, faviconUrlDark } =
+      await getBranding(req)
     // Resolve handle-mode the same way real flows do: query >
     // metadata > env default. The Auto choice on the index emits no
     // ?epds_handle_mode= so the metadata value (or env fallback)
@@ -290,6 +291,10 @@ export function createPreviewRouter(ctx: AuthServiceContext): Router {
         css,
         faviconUrl,
         faviconUrlDark,
+        newAccountNote(ctx.config.newAccountNote, {
+          requestUri: FAKE_REQUEST_URI,
+          clientId,
+        }),
       ),
     )
   })

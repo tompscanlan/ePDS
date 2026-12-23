@@ -54,6 +54,12 @@ export interface AuthServiceConfig {
    * (also when unset); `EPDS_SHOW_POWERED_BY=false` turns it off.
    */
   showPoweredBy?: boolean
+  /**
+   * The operator's line for people who already have an account, shown on the
+   * handle page together with a "Use a different email" link. Unset: neither
+   * is shown.
+   */
+  newAccountNote?: string
 }
 
 const logger = createLogger('auth-service')

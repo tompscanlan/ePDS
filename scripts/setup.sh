@@ -65,7 +65,7 @@ inject_shared_vars() {
              SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS SMTP_FROM SMTP_FROM_NAME PDS_EMAIL_FROM_ADDRESS \
              RESEND_WEBHOOK_SECRET \
              PDS_TERMS_OF_SERVICE_URL PDS_PRIVACY_POLICY_URL PDS_LEGAL_ENTITY_NAME \
-             EPDS_SHOW_POWERED_BY; do
+             EPDS_SHOW_POWERED_BY EPDS_NEW_ACCOUNT_NOTE; do
     # Optional variables may be commented out in examples. Recognising those
     # comments lets an explicitly configured top-level value propagate while
     # leaving the option absent for everyone else.

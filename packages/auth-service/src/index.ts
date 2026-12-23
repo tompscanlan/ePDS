@@ -213,6 +213,7 @@ async function main() {
     privacyPolicyUrl: process.env.PDS_PRIVACY_POLICY_URL || undefined,
     legalEntityName: process.env.PDS_LEGAL_ENTITY_NAME || undefined,
     showPoweredBy: resolveShowPoweredBy(process.env.EPDS_SHOW_POWERED_BY),
+    newAccountNote: process.env.EPDS_NEW_ACCOUNT_NOTE?.trim() || undefined,
   }
 
   logger.info(

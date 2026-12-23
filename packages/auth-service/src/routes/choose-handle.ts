@@ -19,6 +19,8 @@ import { type Router, type Request, type Response } from 'express'
 import { fromNodeHeaders } from 'better-auth/node'
 import {
   createLogger,
+  EPDS_ENTRY_ANOTHER_ACCOUNT,
+  EPDS_ENTRY_PARAM,
   escapeHtml,
   signCallback,
   validateLocalPart,
@@ -44,6 +46,38 @@ import { hasVerifiedEmail } from '../lib/verified-email.js'
 const logger = createLogger('auth:choose-handle')
 
 const AUTH_FLOW_COOKIE = 'epds_auth_flow'
+
+/** The operator's line for people who already have an account, and the way back. */
+export interface NewAccountNote {
+  text: string
+  /** Where "Use a different email" goes: the sign-in page of the same request. */
+  backHref: string
+}
+
+/**
+ * The note for someone who reached this page with an email that has no
+ * account here, or null when the operator set none (EPDS_NEW_ACCOUNT_NOTE).
+ *
+ * The link reopens the sign-in page for the same request on its email step:
+ * `prompt=login` keeps it from handing over to the account chooser,
+ * `epds_skip_par_hint` drops the address the app suggested, since that may be
+ * the wrong one, and the entry marker titles the page for signing in rather
+ * than for making an account.
+ */
+export function newAccountNote(
+  text: string | undefined,
+  flow: { requestUri: string; clientId: string | null },
+): NewAccountNote | null {
+  if (!text) return null
+  const params = new URLSearchParams({
+    request_uri: flow.requestUri,
+    prompt: 'login',
+    epds_skip_par_hint: '1',
+    [EPDS_ENTRY_PARAM]: EPDS_ENTRY_ANOTHER_ACCOUNT,
+  })
+  if (flow.clientId) params.set('client_id', flow.clientId)
+  return { text, backHref: `/oauth/authorize?${params.toString()}` }
+}
 
 export function createChooseHandleRouter(
   ctx: AuthServiceContext,
@@ -262,6 +296,7 @@ export function createChooseHandleRouter(
           branding.customCss,
           branding.customFaviconUrl,
           branding.customFaviconUrlDark,
+          newAccountNote(ctx.config.newAccountNote, result.flow),
         ),
       )
   })
@@ -286,6 +321,7 @@ export function createChooseHandleRouter(
     }
 
     const showRandomButton = flow.handleMode === 'picker-with-random'
+    const note = newAccountNote(ctx.config.newAccountNote, flow)
 
     // Branding injection for trusted clients — clientId is already in the flow row
     const branding = flow.clientId
@@ -345,6 +381,7 @@ export function createChooseHandleRouter(
             branding.customCss,
             branding.customFaviconUrl,
             branding.customFaviconUrlDark,
+            note,
           ),
         )
       return
@@ -380,6 +417,7 @@ export function createChooseHandleRouter(
               branding.customCss,
               branding.customFaviconUrl,
               branding.customFaviconUrlDark,
+              note,
             ),
           )
         return
@@ -397,6 +435,7 @@ export function createChooseHandleRouter(
             branding.customCss,
             branding.customFaviconUrl,
             branding.customFaviconUrlDark,
+            note,
           ),
         )
       return
@@ -414,6 +453,7 @@ export function createChooseHandleRouter(
             branding.customCss,
             branding.customFaviconUrl,
             branding.customFaviconUrlDark,
+            note,
           ),
         )
       return
@@ -550,6 +590,7 @@ export function renderChooseHandlePage(
   customCss?: string | null,
   customFaviconUrl?: string | null,
   customFaviconUrlDark?: string | null,
+  note?: NewAccountNote | null,
 ): string {
   // role=alert only on the populated branch: it is static at render
   // time, so the default assertive announcement is what we want. The
@@ -558,6 +599,20 @@ export function renderChooseHandlePage(
   const errorHtml = error
     ? `<div class="error" id="error-msg" role="alert">${escapeHtml(error)}</div>`
     : `<div class="error" id="error-msg" style="display:none;"></div>`
+
+  const noteHtml = note
+    ? `
+      <div class="new-account-note">
+        <p>${escapeHtml(note.text)}</p>
+        <a href="${escapeHtml(note.backHref)}" id="different-email">Use a different email</a>
+      </div>
+`
+    : ''
+  const noteCss = note
+    ? `
+    .new-account-note { background: #f0f2f5; color: #333; padding: 12px 14px; border-radius: 8px; margin-bottom: 24px; font-size: 14px; line-height: 1.5; }
+    .new-account-note a { display: inline-block; margin-top: 6px; color: #0f1828; font-weight: 500; text-decoration: underline; }`
+    : ''
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -599,7 +654,7 @@ export function renderChooseHandlePage(
     .btn-secondary { width: 100%; padding: 10px; background: white; color: #0f1828; border: 1px solid #0f1828; border-radius: 8px; font-size: 15px; font-weight: 500; cursor: pointer; margin-top: 8px; }
     .btn-secondary:hover:not(:disabled) { background: #f0f2f5; }
     .btn-secondary:focus-visible { outline: 2px solid #0f1828; outline-offset: 2px; }
-    .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }${noteCss}
   </style>${renderOptionalStyleTag(customCss)}
 </head>
 <body>
@@ -607,7 +662,7 @@ export function renderChooseHandlePage(
     <div class="container">
       <h1>Choose your handle</h1>
       <p class="subtitle">This is the name people see and find you by, here and in other Atmosphere apps.</p>
-
+${noteHtml}
       ${errorHtml}
 
       <form method="POST" action="/auth/choose-handle" id="handle-form">
