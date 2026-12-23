@@ -1118,6 +1118,16 @@ export function renderLoginPage(input: {
     .flash-action { background: none; border: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
     .flash-action:hover { color: #1A130F; }
     .flash-action:focus-visible { outline: 2px solid var(--focus-border, #2563eb); outline-offset: 2px; border-radius: 4px; }
+    /* Eight code boxes need 454px. A narrower card gives up its side
+       padding, and the boxes share the row that is left (an input does not
+       get narrower than its own width without min-width: 0). An app's own
+       stylesheet comes later and still wins. */
+    @media (max-width: 540px) {
+      body { padding-left: 12px; padding-right: 12px; }
+      .container { padding-left: 20px; padding-right: 20px; }
+      .otp-boxes { gap: 4px; }
+      .otp-box { min-width: 0; }
+    }
     .step-otp { display: none; }
     .step-otp.active { display: block; }
     .step-email.hidden { display: none; }
