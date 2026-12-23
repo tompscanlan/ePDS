@@ -57,6 +57,12 @@ export interface AuthServiceConfig {
    */
   showPoweredBy?: boolean
   /**
+   * On the code step for a handle or DID, show the account's email partly
+   * hidden (`al***@example.com`). Default true (also when unset);
+   * `EPDS_SHOW_MASKED_EMAIL=false` leaves every part of it out.
+   */
+  showMaskedEmail?: boolean
+  /**
    * The operator's line for people who already have an account, shown on the
    * handle page together with a "Use a different email" link. Unset: neither
    * is shown.

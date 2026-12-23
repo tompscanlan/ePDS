@@ -44,19 +44,30 @@ const TRUE_VALUES = new Set(['true', '1', 'yes', 'on'])
 const FALSE_VALUES = new Set(['false', '0', 'no', 'off'])
 
 /**
- * Read `EPDS_SHOW_POWERED_BY`. Unset or empty keeps the default (shown).
- * Anything that is not clearly yes or no is an error: a typo such as
- * `flase` must not leave the footer on for an operator who meant to turn it
+ * Read a setting that is on unless the operator turns it off. Unset or empty
+ * keeps it on. Anything that is not clearly yes or no is an error: a typo
+ * such as `flase` must not leave it on for an operator who meant to turn it
  * off.
  */
-export function resolveShowPoweredBy(raw: string | undefined): boolean {
+function resolveOnByDefault(name: string, raw: string | undefined): boolean {
   const value = raw?.trim().toLowerCase()
   if (!value) return true
   if (TRUE_VALUES.has(value)) return true
   if (FALSE_VALUES.has(value)) return false
-  throw new Error(
-    `Invalid EPDS_SHOW_POWERED_BY: must be true or false, got "${raw}"`,
-  )
+  throw new Error(`Invalid ${name}: must be true or false, got "${raw}"`)
+}
+
+/** Read `EPDS_SHOW_POWERED_BY`: the "Powered by Certified" footer. */
+export function resolveShowPoweredBy(raw: string | undefined): boolean {
+  return resolveOnByDefault('EPDS_SHOW_POWERED_BY', raw)
+}
+
+/**
+ * Read `EPDS_SHOW_MASKED_EMAIL`: the partly hidden address on the code step
+ * for someone who gave a handle or DID.
+ */
+export function resolveShowMaskedEmail(raw: string | undefined): boolean {
+  return resolveOnByDefault('EPDS_SHOW_MASKED_EMAIL', raw)
 }
 
 /**

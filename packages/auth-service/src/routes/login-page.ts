@@ -29,7 +29,8 @@
  *      - Client branding from OAuth metadata
  *
  * Handle/DID login_hints: the resolved account email is held on the
- * auth_flow row and never rendered. The page shows a masked label and sends
+ * auth_flow row and never rendered. The page shows a masked label, or none of
+ * the address with EPDS_SHOW_MASKED_EMAIL=false, and sends
  * `useFlowEmail` to the OTP endpoints; lib/flow-email-plugin.ts substitutes
  * the stored address server-side. Email hints pre-fill as before, since the
  * caller already knows them.
@@ -179,6 +180,15 @@ function toScriptJson(
     (ch) =>
       String.raw`\u${(ch.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`,
   )
+}
+
+/**
+ * What the code step calls an email the server resolved from a handle or DID.
+ * Anyone can type someone's handle at an app, so an operator can choose to
+ * show no part of the address (EPDS_SHOW_MASKED_EMAIL=false).
+ */
+function flowEmailLabel(email: string, showMasked = true): string {
+  return showMasked ? maskEmail(email) : 'the email on this account'
 }
 
 /**
@@ -737,7 +747,9 @@ export function createLoginPageRouter(
         customFaviconUrl,
         customFaviconUrlDark,
         loginHint: prefillEmail,
-        flowEmailMasked: flowEmail ? maskEmail(flowEmail) : null,
+        flowEmailMasked: flowEmail
+          ? flowEmailLabel(flowEmail, ctx.config.showMaskedEmail)
+          : null,
         initialStep,
         signup,
         anotherAccount,
@@ -915,8 +927,9 @@ export function renderLoginPage(input: {
    */
   loginHint: string
   /**
-   * Masked label (`al***@example.com`) for an email the server resolved from
-   * a handle/DID hint and holds on the auth_flow row. When set, the page
+   * Label (`al***@example.com`, or words that show none of the address, see
+   * `flowEmailLabel`) for an email the server resolved from a handle/DID hint
+   * and holds on the auth_flow row. When set, the page
    * renders only this label: no address in any input, script, or attribute.
    * The OTP calls send `useFlowEmail` instead and the auth service
    * substitutes the stored address. Takes precedence over `loginHint`.

@@ -220,7 +220,9 @@ pre-fills it and posts `email` as before. "Use different email" clears the flag.
 The masked label keeps the domain visible, so how much of the local part shows
 scales with its length and never exceeds about half of it (`maskEmail`): one or
 two characters show none (`***@example.com`), three or four show one, five or
-more show two (`al***@example.com`).
+more show two (`al***@example.com`). With `EPDS_SHOW_MASKED_EMAIL=false` the
+label is the words "the email on this account" instead, and no part of the
+address reaches the browser before the code is entered.
 
 Behaviours worth knowing:
 

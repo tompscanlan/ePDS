@@ -332,6 +332,17 @@ describe('Google from the code step', () => {
     )
   })
 
+  it('shows no part of the email after a mismatch when the operator hides it', async () => {
+    config.showMaskedEmail = false
+    const { page } = await open()
+    const { location } = await signInWith(page, 'google', { email: BOB })
+    const { html } = await get(location)
+
+    expect(message(html)).toMatch(/^This Google account does not match/)
+    expect(html).toContain('Code already sent to the email on this account<')
+    expect(location + html).not.toMatch(/al\*\*\*|alice/i)
+  })
+
   it('returns to the code step when the person cancels', async () => {
     const { page } = await open()
     const { location } = await signInWith(page, 'google', 'cancel')

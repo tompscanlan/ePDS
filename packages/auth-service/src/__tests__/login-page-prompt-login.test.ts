@@ -245,6 +245,50 @@ describe('GET /oauth/authorize never renders an email resolved from a handle/DID
     })
   })
 
+  describe('with EPDS_SHOW_MASKED_EMAIL=false', () => {
+    beforeEach(() => {
+      ctx.config.showMaskedEmail = false
+    })
+
+    it.each(hintSources)(
+      'leaves every part of it out for %s, on the first load and the next',
+      async (_name, hint) => {
+        mocks.resolveLoginHint.mockResolvedValue('alice.private@quarzmail.test')
+
+        const first = await authorize(hint())
+        const next = await authorize(hint(), flowCookie(first))
+        const pages = [await first.text(), await next.text()]
+
+        for (const [i, res] of [first, next].entries()) {
+          const all = JSON.stringify([...res.headers]) + pages[i]
+          expect(all).toMatch(/class="step-otp active"/)
+          expect(all).not.toMatch(/al\*\*\*|alice\.private|quarzmail/i)
+        }
+        expect(pages[0]).toContain(
+          'var flowEmailMasked = "the email on this account";',
+        )
+        expect(pages[1]).toContain(
+          'Code already sent to the email on this account<',
+        )
+        expect(
+          ctx.db.getAuthFlowLoginHintEmail(flowIdOf(flowCookie(first))),
+        ).toBe('alice.private@quarzmail.test')
+      },
+    )
+
+    it('still shows an email the app passed, as before', async () => {
+      mocks.resolveLoginHint.mockResolvedValue('bob@example.com')
+      const first = await authorize({ login_hint: 'bob@example.com' })
+      const next = await authorize(
+        { login_hint: 'bob@example.com' },
+        flowCookie(first),
+      )
+      expect(await next.text()).toContain(
+        'Code already sent to bo***@example.com',
+      )
+    })
+  })
+
   it('still pre-fills an email hint, which the caller already knows', async () => {
     mocks.resolveLoginHint.mockResolvedValue('bob@example.com')
 

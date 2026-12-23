@@ -231,6 +231,17 @@ describe('login page script with a server-held email (handle/DID hint)', () => {
       `We sent an 8-digit code to ${FLOW_MASKED}`,
     )
 
+    // EPDS_SHOW_MASKED_EMAIL=false: the label is words, not an address.
+    const hidden = mountPage({
+      ...flowMode,
+      flowEmailMasked: 'the email on this account',
+      otpLength: 8,
+    })
+    await hidden.settle()
+    expect(hidden.el('otp-subtitle').textContent).toBe(
+      'We sent an 8-digit code to the email on this account',
+    )
+
     const byEmail = mountPage({ initialStep: 'email', otpLength: 6 })
     await byEmail.submitEmail('alice@example.com')
     expect(byEmail.el('otp-subtitle').textContent).toBe(

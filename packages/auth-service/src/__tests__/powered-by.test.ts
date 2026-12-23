@@ -15,6 +15,7 @@ import {
   isPoweredByShown,
   poweredByCss,
   poweredByHtml,
+  resolveShowMaskedEmail,
   resolveShowPoweredBy,
   setShowPoweredBy,
 } from '../lib/page-helpers.js'
@@ -70,6 +71,22 @@ describe('resolveShowPoweredBy', () => {
       )
     },
   )
+})
+
+describe('resolveShowMaskedEmail, read the same way', () => {
+  it.each([undefined, '', 'true'])('shows it for %j', (raw) => {
+    expect(resolveShowMaskedEmail(raw)).toBe(true)
+  })
+
+  it.each(['false', 'off'])('hides it for %j', (raw) => {
+    expect(resolveShowMaskedEmail(raw)).toBe(false)
+  })
+
+  it('refuses a typo, which would leave the address showing', () => {
+    expect(() => resolveShowMaskedEmail('flase')).toThrow(
+      'Invalid EPDS_SHOW_MASKED_EMAIL: must be true or false, got "flase"',
+    )
+  })
 })
 
 /** Every trace of the footer on a page: markup, wordmark and styles. */

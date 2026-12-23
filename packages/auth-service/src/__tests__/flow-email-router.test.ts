@@ -162,6 +162,57 @@ describe('flow-email hook inside better-auth', () => {
       expect(session.user.email).toBe(FLOW_EMAIL)
     })
 
+    it('says nothing about the address in any answer before the right code', async () => {
+      const send = () =>
+        postJson(server!, '/email-otp/send-verification-otp', {
+          useFlowEmail: true,
+          type: 'sign-in',
+        })
+      const verify = (otp: string) =>
+        postJson(server!, '/sign-in/email-otp', { useFlowEmail: true, otp })
+      const seen: Array<[string, number, string]> = []
+      const note = async (what: string, res: Response) => {
+        const headers = JSON.stringify([...res.headers])
+        seen.push([what, res.status, headers + (await res.text())])
+      }
+      const sentCode = () =>
+        (sendOtpCode.mock.calls.at(-1)?.[0] as { code: string }).code
+      const wrongFor = (code: string) =>
+        code === '000000' ? '111111' : '000000'
+
+      await note('sent', await send())
+      await note('sent again', await send())
+      await note('wrong code', await verify(wrongFor(sentCode())))
+
+      const store = new Database(dbPath)
+      store
+        .prepare('UPDATE verification SET expiresAt = ?')
+        .run(new Date(Date.now() - 1000).toISOString())
+      store.close()
+      await note('expired code', await verify(sentCode()))
+
+      await send()
+      const wrong = wrongFor(sentCode())
+      for (let i = 0; i < 5; i++) await verify(wrong)
+      await note('too many wrong codes', await verify(wrong))
+
+      sendOtpCode.mockRejectedValue(new Error(`550 no mailbox ${FLOW_EMAIL}`))
+      await note('mail server refuses', await send())
+
+      expect(seen.map(([what, status]) => [what, status])).toEqual([
+        ['sent', 200],
+        ['sent again', 200],
+        ['wrong code', 400],
+        ['expired code', 400],
+        ['too many wrong codes', 403],
+        // Logged, not told: the page cannot see that a mail failed.
+        ['mail server refuses', 200],
+      ])
+      for (const [what, , answer] of seen) {
+        expect(answer, what).not.toMatch(/alice|private|example\.com/i)
+      }
+    })
+
     it('never overrides an email the browser sends', async () => {
       const sent = await postJson(server!, '/email-otp/send-verification-otp', {
         useFlowEmail: true,

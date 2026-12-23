@@ -66,7 +66,7 @@ inject_shared_vars() {
              RESEND_WEBHOOK_SECRET \
              PDS_TERMS_OF_SERVICE_URL PDS_PRIVACY_POLICY_URL PDS_LEGAL_ENTITY_NAME \
              PDS_SERVICE_NAME PDS_LOGO_URL \
-             EPDS_SHOW_POWERED_BY EPDS_NEW_ACCOUNT_NOTE; do
+             EPDS_SHOW_POWERED_BY EPDS_SHOW_MASKED_EMAIL EPDS_NEW_ACCOUNT_NOTE; do
     # Optional variables may be commented out in examples. Recognising those
     # comments lets an explicitly configured top-level value propagate while
     # leaving the option absent for everyone else.

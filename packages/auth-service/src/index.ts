@@ -32,7 +32,11 @@ import { createTestHooksRouter } from './routes/test-hooks.js'
 import { installTestGoogleTokenEndpoint } from './lib/test-google-token.js'
 import { resolveAuthPort } from './lib/resolve-port.js'
 import { createSecurityHeadersMiddleware } from './lib/security-headers.js'
-import { resolveShowPoweredBy, setShowPoweredBy } from './lib/page-helpers.js'
+import {
+  resolveShowMaskedEmail,
+  resolveShowPoweredBy,
+  setShowPoweredBy,
+} from './lib/page-helpers.js'
 import {
   resolveDefaultSocialProviders,
   warnUnconfiguredDefaults,
@@ -224,6 +228,7 @@ async function main() {
     privacyPolicyUrl: process.env.PDS_PRIVACY_POLICY_URL || undefined,
     legalEntityName: process.env.PDS_LEGAL_ENTITY_NAME || undefined,
     showPoweredBy: resolveShowPoweredBy(process.env.EPDS_SHOW_POWERED_BY),
+    showMaskedEmail: resolveShowMaskedEmail(process.env.EPDS_SHOW_MASKED_EMAIL),
     newAccountNote: process.env.EPDS_NEW_ACCOUNT_NOTE?.trim() || undefined,
     // The stock PDS's own settings for its pages, reused like the legal links.
     operator: resolveOperatorBrand(process.env, logger),

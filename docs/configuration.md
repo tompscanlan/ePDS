@@ -209,6 +209,23 @@ wordmark. It is on by default; an operator can turn it off.
 | `OTP_LENGTH`  | Number of characters in the email verification code. Integer in the range 4–12 (default `8`). Values outside the range cause the auth service to fail on startup.                                     |
 | `OTP_CHARSET` | Character set for the verification code: `numeric` (digits only, default) or `alphanumeric` (uppercase A–Z plus 0–9). Alphanumeric codes have higher entropy but lose the numeric on-screen keyboard. |
 
+When an app passes a handle or a DID (`login_hint`), the page that asks for the
+code says where it went without showing the address in full. Anyone who knows a
+handle can open that page.
+
+| Variable                 | Description                                                                   |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `EPDS_SHOW_MASKED_EMAIL` | Optional. `true` (default) or `false`. Auth-service only. See the list below. |
+
+- `true`, unset or empty: the address is partly hidden, for example "We sent an
+  8-digit code to al\*\*\*@example.com".
+- `false`: no part of it reaches the browser before the code is entered: "We
+  sent an 8-digit code to the email on this account".
+- Also accepts `1`/`0`, `yes`/`no` and `on`/`off`. Any other value stops the auth
+  service at startup, so a typo cannot leave the address showing.
+- An email the person typed, or that the app passed, is shown partly hidden
+  either way: whoever is at the page already knows it.
+
 ### Handle picker
 
 | Variable                   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                       |
