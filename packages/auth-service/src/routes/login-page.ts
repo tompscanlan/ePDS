@@ -62,7 +62,11 @@ import {
   getClientFaviconUrlDark,
   type ClientMetadata,
 } from '../lib/client-metadata.js'
-import { genericOAuthProviders, socialProviders } from '../better-auth.js'
+import {
+  clientSocialProviders,
+  socialProviderId,
+  type SocialProviderId,
+} from '../lib/client-social-providers.js'
 import {
   providerOrigins,
   startSocialSignIn,
@@ -238,38 +242,6 @@ export function heartbeatEnabledFor(req: Request): boolean {
   return true
 }
 
-/** The social providers the login page knows how to offer. */
-type SocialProviderId = 'google' | ConnectOnlyProviderId
-const SOCIAL_PROVIDER_IDS: readonly SocialProviderId[] = [
-  'google',
-  ...CONNECT_ONLY_PROVIDERS.map((p) => p.id),
-]
-
-/**
- * The social providers a client's login page offers: configured on this
- * auth service AND listed in the client's `epds_social_providers`, the same
- * way `epds_handle_login_url` gates the Atmosphere button. Configuring
- * Google on a shared PDS therefore leaves the login page of every other
- * client unchanged.
- */
-export function clientSocialProviders(
-  branding: ClientMetadata,
-): SocialProviderId[] {
-  const requested: unknown[] = Array.isArray(branding.epds_social_providers)
-    ? branding.epds_social_providers
-    : []
-  return SOCIAL_PROVIDER_IDS.filter(
-    (id) =>
-      (id in socialProviders || id in genericOAuthProviders) &&
-      requested.includes(id),
-  )
-}
-
-/** A known social provider id from a query value, or null. */
-function socialProviderId(value: unknown): SocialProviderId | null {
-  return SOCIAL_PROVIDER_IDS.find((id) => id === value) ?? null
-}
-
 /** Shown when a social sign-in could not be started. */
 const SOCIAL_START_FAILED = 'Could not start sign-in. Please try again.'
 
@@ -385,6 +357,7 @@ export function createLoginPageRouter(
         await safeResolveClientMetadata(
           existingFlow?.clientId ?? clientId ?? undefined,
         ),
+        ctx.config.defaultSocialProviders,
       ).includes(requestedSocialStart)
         ? requestedSocialStart
         : null
@@ -760,6 +733,7 @@ export function createLoginPageRouter(
         authBasePath: '/api/auth',
         pdsPublicUrl: ctx.config.pdsPublicUrl,
         operator: ctx.config.operator,
+        defaultSocialProviders: ctx.config.defaultSocialProviders,
         termsOfServiceUrl: ctx.config.termsOfServiceUrl,
         privacyPolicyUrl: ctx.config.privacyPolicyUrl,
         legalEntityName: ctx.config.legalEntityName,
@@ -970,6 +944,8 @@ export function renderLoginPage(input: {
    * no logo of its own. Without it the page shows the Certified logo there.
    */
   operator?: OperatorBrand | null
+  /** Social buttons for a client whose metadata lists none of its own. */
+  defaultSocialProviders?: readonly SocialProviderId[]
   termsOfServiceUrl?: string
   privacyPolicyUrl?: string
   legalEntityName?: string
@@ -1044,8 +1020,9 @@ export function renderLoginPage(input: {
 
   const termsHtml = renderTermsHtml(opts)
 
-  // Social buttons are opt-in per client (see clientSocialProviders).
-  const offeredSocial = clientSocialProviders(b)
+  // Social buttons are opt-in per client, with the operator's default for a
+  // client that says nothing (see clientSocialProviders).
+  const offeredSocial = clientSocialProviders(b, opts.defaultSocialProviders)
 
   // The flash region is a single element shared by both steps, so there
   // is only ever one live region for assistive tech to track. It is

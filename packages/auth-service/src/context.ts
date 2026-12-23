@@ -1,5 +1,6 @@
 import { createLogger, EpdsDb } from '@certified-app/shared'
 import { EmailSender } from './email/sender.js'
+import type { SocialProviderId } from './lib/client-social-providers.js'
 import type { OperatorBrand } from './lib/operator-brand.js'
 
 export interface AuthServiceConfig {
@@ -66,6 +67,11 @@ export interface AuthServiceConfig {
    * has no logo. Unset: the Certified logo.
    */
   operator?: OperatorBrand
+  /**
+   * Social buttons for clients whose metadata has no `epds_social_providers`.
+   * Unset or empty: such a client gets none.
+   */
+  defaultSocialProviders?: readonly SocialProviderId[]
 }
 
 const logger = createLogger('auth-service')

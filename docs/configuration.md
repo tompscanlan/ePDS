@@ -231,7 +231,8 @@ leaves it off; for GitHub the log says so). A provider's button appears on
 the login page only for OAuth clients that also list it in their client
 metadata (`"epds_social_providers": ["google", "openstreetmap", "github"]`),
 so enabling a provider does not change the login page of clients that did
-not ask for it.
+not ask for it. To offer buttons to clients that say nothing about it, set
+[`EPDS_DEFAULT_SOCIAL_PROVIDERS`](#buttons-for-apps-that-list-none).
 
 Google can create an account. OpenStreetMap and GitHub are
 **connect-only**: they never create an account and are never matched to
@@ -246,6 +247,24 @@ one by email. See [Which social sign-ins are trusted](#which-social-sign-ins-are
 | `OSM_ISSUER`           | OpenStreetMap OIDC issuer, an `https` origin (default `https://www.openstreetmap.org`; dev server: `https://master.apis.dev.openstreetmap.org`) |
 | `GITHUB_CLIENT_ID`     | GitHub OAuth App client ID — [GitHub developer settings](https://github.com/settings/developers)                                                |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth App client secret                                                                                                                  |
+
+#### Buttons for apps that list none
+
+Apps written without ePDS in mind have no `epds_social_providers` in their
+metadata, so someone who signs in with Google on your own app finds no Google
+button when they come from one of those.
+
+| Variable                        | Description                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `EPDS_DEFAULT_SOCIAL_PROVIDERS` | Optional. Comma-separated providers to offer when an app's metadata has no `epds_social_providers`: `google`, `openstreetmap`, `github`. Unset (the default), such an app's login page has no social button. |
+
+- An app's own list always wins. An app that lists `[]` gets no buttons.
+- A provider you have not configured never shows. The log says so at startup,
+  and also names any value it does not know.
+- Metadata that cannot be fetched, or whose value is not a list, counts as
+  having none.
+- An app may also start one of these providers directly with
+  `epds_social_provider` on `/oauth/authorize`, as if it had listed it.
 
 #### Redirect URIs
 
@@ -296,7 +315,9 @@ hostname, e.g. one for each environment):
    and restart it. ePDS asks GitHub for **no scopes**, so the consent
    screen offers public data only: it never requests `user:email` or
    `read:user`, and never uses or stores an email address from GitHub.
-4. Client apps opt in with `"github"` in `epds_social_providers`.
+4. Client apps opt in with `"github"` in `epds_social_providers`, or you
+   offer it to apps that list nothing (see
+   [above](#buttons-for-apps-that-list-none)).
 
 Token storage: ePDS stores none of GitHub's tokens. better-auth would write
 the access token (and any refresh or ID token) onto the account row when

@@ -441,7 +441,10 @@ when your client also offers it). The button appears only when both the
 operator configured Google and your client lists it, so enabling Google
 for one app does not change other apps' login pages. `"google"`,
 `"openstreetmap"` and `"github"` (below) are the accepted values; other
-values are ignored, and if the field is unset no social button is rendered.
+values are ignored. If the field is unset, no social button is rendered
+unless the operator chose some for apps that say nothing
+([`EPDS_DEFAULT_SOCIAL_PROVIDERS`](./configuration.md#buttons-for-apps-that-list-none));
+list `[]` to have none on any server.
 
 To put a "Sign in with Google" button on your own page instead, start the
 OAuth flow as usual and add `epds_social_provider=google` to the
@@ -449,8 +452,8 @@ OAuth flow as usual and add `epds_social_provider=google` to the
 straight to Google, without showing its login page or sending an email
 code. A `login_hint` email address on the same request becomes Google's
 login hint; a handle or DID hint does not, so the account's email address
-stays private. The parameter is ignored unless your client lists `google`
-in `epds_social_providers`. A cancelled or refused Google sign-in returns
+stays private. The parameter is ignored unless the login page would offer
+Google to your client: list `google` in `epds_social_providers`. A cancelled or refused Google sign-in returns
 to the login page with a message and does not start Google again, and if
 Google sign-in cannot be started the login page shows an error instead.
 The demo app's "Sign in with Google" button

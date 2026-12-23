@@ -34,6 +34,10 @@ import { resolveAuthPort } from './lib/resolve-port.js'
 import { createSecurityHeadersMiddleware } from './lib/security-headers.js'
 import { resolveShowPoweredBy, setShowPoweredBy } from './lib/page-helpers.js'
 import {
+  resolveDefaultSocialProviders,
+  warnUnconfiguredDefaults,
+} from './lib/client-social-providers.js'
+import {
   operatorLogoOrigin,
   resolveOperatorBrand,
 } from './lib/operator-brand.js'
@@ -63,6 +67,7 @@ export function createAuthService(config: AuthServiceConfig): {
     config.otpLength,
     config.otpCharset,
   )
+  warnUnconfiguredDefaults(config.defaultSocialProviders ?? [], logger)
   app.all('/api/auth/*', forwardAsyncErrors(toNodeHandler(betterAuthInstance)))
 
   // Webhook verification requires the exact request bytes, so mount this
@@ -222,6 +227,10 @@ async function main() {
     newAccountNote: process.env.EPDS_NEW_ACCOUNT_NOTE?.trim() || undefined,
     // The stock PDS's own settings for its pages, reused like the legal links.
     operator: resolveOperatorBrand(process.env, logger),
+    defaultSocialProviders: resolveDefaultSocialProviders(
+      process.env.EPDS_DEFAULT_SOCIAL_PROVIDERS,
+      logger,
+    ),
   }
 
   logger.info(
