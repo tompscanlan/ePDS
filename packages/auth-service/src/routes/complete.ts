@@ -29,6 +29,8 @@
  *       the provider to prove the account; Skip drops it. The return lands
  *       here again.
  *   4. Check if this is a new user (no PDS account for email)
+ *   4a. Started from the code step (KNOWN_ACCOUNT_PARAM), and not the account
+ *       this sign-in is for → back to the code step with a message
  *   5a. New user, handle_mode='random' → HMAC-signed redirect to pds-core (random handle generated server-side)
  *   5b. New user, handle_mode=null|'picker'|'picker-with-random' → redirect to /auth/choose-handle
  *   5c. Existing user → build HMAC-signed redirect to pds-core /oauth/epds-callback
@@ -71,6 +73,7 @@ import { requireInternalEnv } from '../lib/require-internal-env.js'
 import { resolveRecoveryEmail } from '../lib/resolve-recovery-email.js'
 import {
   SOCIAL_PROVIDER_PARAM,
+  isKnownAccount,
   loginPageUrlWithError,
   socialSignInErrorCode,
 } from '../lib/social-sign-in-error.js'
@@ -422,7 +425,12 @@ export function createCompleteRouter(
       )
       res.redirect(
         303,
-        loginPageUrlWithError(flow, code, req.query[SOCIAL_PROVIDER_PARAM]),
+        loginPageUrlWithError(
+          flow,
+          code,
+          req.query[SOCIAL_PROVIDER_PARAM],
+          isKnownAccount(req.query),
+        ),
       )
       return
     }
@@ -510,6 +518,30 @@ export function createCompleteRouter(
       pdsUrl,
       internalSecret,
     )
+
+    // Step 4a: a social sign-in started from the code step is for the account
+    // whose handle the person gave at the app. Another account is not signed
+    // in to, and above all none is made: back to the code step, which says so.
+    if (
+      isKnownAccount(req.query) &&
+      email.toLowerCase() !==
+        ctx.db.getAuthFlowLoginHintEmail(flowId)?.toLowerCase()
+    ) {
+      logger.info(
+        { flowId, hasAccount: did !== null },
+        'Social sign-in is for another account than the one this sign-in is for: returning to the code step',
+      )
+      res.redirect(
+        303,
+        loginPageUrlWithError(
+          flow,
+          'other_account',
+          req.query[SOCIAL_PROVIDER_PARAM],
+          true,
+        ),
+      )
+      return
+    }
 
     // The session's own address is verified (Step 3a). Recovery rebinds
     // `email` from the proved backup address to the account's primary.

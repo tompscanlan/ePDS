@@ -107,6 +107,7 @@ function fakeElement(
     removeAttribute: () => undefined,
     focus: () => undefined,
     querySelector: (selector: string) => children[selector] ?? null,
+    closest: () => null,
     addEventListener: (type, fn) => {
       ;(listeners[type] ??= []).push(fn)
     },
@@ -136,6 +137,8 @@ export interface PageElements {
   verifyButton: FakeElement
   code: FakeElement
   resendButton: FakeElement
+  /** "Use different email". */
+  backButton: FakeElement
   atprotoButton: FakeElement
   /** The button's label span, the only part the mode toggle rewrites. */
   atprotoLabel: FakeElement
@@ -145,6 +148,10 @@ export interface PageElements {
 export interface PageScriptHandles {
   /** The Google button, and any other social button the page renders. */
   buttons: { google: FakeButton } & Record<string, FakeButton>
+  /** The social buttons on the code step, when the page renders any. */
+  codeStepButtons: Record<string, FakeButton>
+  /** The block that holds them. */
+  codeStepSocial: { style: { display: string } }
   elements: PageElements
   /** `window.location.assign`. */
   assign: Mock<(url: string) => void>
@@ -171,8 +178,19 @@ export function runPageScript(
   const buttons: { google: FakeButton } & Record<string, FakeButton> = {
     google: fakeElement({ 'data-social-provider': 'google' }),
   }
-  for (const [, provider] of html.matchAll(/data-social-provider="(\w+)"/g)) {
+  const [emailStepHtml, codeStepHtml = ''] = html.split('id="code-step-social"')
+  const providersIn = (part: string) =>
+    [...part.matchAll(/data-social-provider="(\w+)"/g)].map((m) => m[1])
+  for (const provider of providersIn(emailStepHtml)) {
     buttons[provider] ??= fakeElement({ 'data-social-provider': provider })
+  }
+  const codeStepSocial = { style: { display: '' } }
+  const codeStepButtons: Record<string, FakeButton> = {}
+  for (const provider of providersIn(codeStepHtml)) {
+    const button = fakeElement({ 'data-social-provider': provider })
+    button.closest = (selector: string) =>
+      selector === '#code-step-social' ? codeStepSocial : null
+    codeStepButtons[provider] = button
   }
   const sendOtpButton = fakeElement()
   const verifyButton = fakeElement()
@@ -194,6 +212,7 @@ export function runPageScript(
     verifyButton,
     code: fakeElement(),
     resendButton: fakeElement(),
+    backButton: fakeElement(),
     atprotoButton: fakeElement({}, { '.btn-atproto-label': atprotoLabel }),
     atprotoLabel,
   }
@@ -218,6 +237,8 @@ export function runPageScript(
     code: elements.code,
     'btn-resend': elements.resendButton,
     'btn-start-over': null,
+    'code-step-social': codeStepSocial,
+    'btn-back': elements.backButton,
   }
   const bySelector: Record<string, unknown> = {
     '.btn-atproto': elements.atprotoButton,
@@ -226,7 +247,9 @@ export function runPageScript(
   }
   const fakeDocument: Record<string, unknown> = {
     querySelectorAll: (selector: string) =>
-      selector === '[data-social-provider]' ? Object.values(buttons) : [],
+      selector === '[data-social-provider]'
+        ? [...Object.values(buttons), ...Object.values(codeStepButtons)]
+        : [],
     querySelector: (selector: string) =>
       selector in bySelector ? bySelector[selector] : absorbing(),
     getElementById: (id: string) => (id in byId ? byId[id] : absorbing()),
@@ -273,6 +296,8 @@ export function runPageScript(
   })
   return {
     buttons,
+    codeStepButtons,
+    codeStepSocial,
     elements,
     assign,
     navigations,

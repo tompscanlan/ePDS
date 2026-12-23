@@ -29,6 +29,23 @@ export const SOCIAL_ERROR_PARAM = 'epds_social_error'
  */
 export const SOCIAL_PROVIDER_PARAM = 'epds_social_provider'
 
+/**
+ * Marks a social sign-in started from the code step, where the account is
+ * already known: the person gave their handle at the app, and the flow holds
+ * that account's email (`auth_flow.login_hint_email`). The button puts it in
+ * both callback URLs. /auth/complete then signs in to that account or to
+ * none, and an error returns to the code step instead of the email step.
+ *
+ * It is not a security check: the browser could drop it, and would then get
+ * an ordinary social sign-in, as from the email step. It keeps someone who
+ * picks the wrong Google account from ending up with a second account here.
+ */
+export const KNOWN_ACCOUNT_PARAM = 'epds_known_account'
+
+export function isKnownAccount(query: Record<string, unknown>): boolean {
+  return query[KNOWN_ACCOUNT_PARAM] === '1'
+}
+
 /** Display names for the social providers the login page can offer. */
 const PROVIDER_NAMES: Record<string, string> = {
   google: 'Google',
@@ -46,11 +63,13 @@ export type SocialSignInErrorCode =
   | 'email_unverified'
   | 'no_email'
   | 'not_connected'
+  | 'other_account'
   | 'failed'
 
 // `name` is the provider's display name, or null when it is not known.
 // `connectsNow` is whether the person can connect it in this visit, by
 // entering their email and a code (see lib/connect-intent.ts).
+// `other_account` is only sent from the code step (see KNOWN_ACCOUNT_PARAM).
 const MESSAGES: Record<
   SocialSignInErrorCode,
   (name: string | null, connectsNow: boolean) => string
@@ -67,8 +86,31 @@ const MESSAGES: Record<
       ? `${subject} isn't connected yet. Enter your email and we'll send you a code.`
       : `${subject} isn't connected to an account here yet. Sign in with your email once, then connect it in your account settings.`
   },
+  other_account: (name) =>
+    `${name ? `This ${name}` : 'That'} account does not match the account you are signing in to. Please sign in with your email instead.`,
   failed: (name) =>
     `Could not sign in with ${name ?? 'that account'}. Please try again, or sign in with your email instead.`,
+}
+
+// The same, on the code step: the email is known and its code is sent, so
+// the way on is the code rather than the email.
+const CODE_STEP_MESSAGES: typeof MESSAGES = {
+  cancelled: () =>
+    'Sign-in was cancelled. You can try again, or enter the code we sent you.',
+  email_unverified: (name) =>
+    `${name ?? 'That account'} could not confirm that this email address is yours. Please enter the code we sent you.`,
+  no_email: (name) =>
+    `${name ?? 'That account'} did not share an email address. Please enter the code we sent you.`,
+  not_connected: (name, connectsNow) => {
+    const subject = name ? `This ${name} account` : 'That account'
+    return connectsNow
+      ? `${subject} isn't connected yet. Enter the code we sent you to connect it.`
+      : `${subject} isn't connected to an account here yet. Enter the code we sent you, then connect it in your account settings.`
+  },
+  other_account: (name) =>
+    `${name ? `This ${name}` : 'That'} account does not match the account you are signing in to. Try another one, or enter the code we sent you.`,
+  failed: (name) =>
+    `Could not sign in with ${name ?? 'that account'}. Please try again, or enter the code we sent you.`,
 }
 
 /**
@@ -107,14 +149,17 @@ export function socialSignInErrorCode(
 
 /**
  * The message for an `epds_social_error` value, naming the provider when
- * it is a known one, or null if the code is unknown.
+ * it is a known one, or null if the code is unknown. `onCodeStep` words it
+ * for a page that asks for the emailed code instead of the email.
  */
 export function socialSignInErrorMessage(
   code: unknown,
   provider?: unknown,
+  onCodeStep = false,
 ): string | null {
-  return typeof code === 'string' && Object.hasOwn(MESSAGES, code)
-    ? MESSAGES[code as SocialSignInErrorCode](
+  const messages = onCodeStep ? CODE_STEP_MESSAGES : MESSAGES
+  return typeof code === 'string' && Object.hasOwn(messages, code)
+    ? messages[code as SocialSignInErrorCode](
         providerName(provider),
         connectOnlyProvider(provider)?.connectDuringSignIn === true,
       )
@@ -124,11 +169,13 @@ export function socialSignInErrorMessage(
 /**
  * The login page URL for an existing flow, carrying `code`. Mirrors the
  * redirect /auth/complete already uses when it finds no session.
+ * `knownAccount` returns to the code step (see {@link KNOWN_ACCOUNT_PARAM}).
  */
 export function loginPageUrlWithError(
   flow: { requestUri: string; clientId: string | null },
   code: SocialSignInErrorCode,
   provider?: unknown,
+  knownAccount = false,
 ): string {
   const params = new URLSearchParams({ request_uri: flow.requestUri })
   if (flow.clientId) params.set('client_id', flow.clientId)
@@ -136,5 +183,6 @@ export function loginPageUrlWithError(
   if (providerName(provider)) {
     params.set(SOCIAL_PROVIDER_PARAM, provider as string)
   }
+  if (knownAccount) params.set(KNOWN_ACCOUNT_PARAM, '1')
   return `/oauth/authorize?${params.toString()}`
 }

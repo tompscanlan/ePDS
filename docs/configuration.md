@@ -265,6 +265,14 @@ button when they come from one of those.
   having none.
 - An app may also start one of these providers directly with
   `epds_social_provider` on `/oauth/authorize`, as if it had listed it.
+- Someone who gave their handle at the app starts on the code step, which has
+  no social buttons of its own. With this setting on, the buttons are offered
+  there too (for apps with their own list as well), for the account of that
+  handle only: another Google or GitHub account gets a message and the code
+  step again, and never a new account. A GitHub account that is not connected
+  yet can be connected by entering the code. "Use different email" leads to the
+  email step and its ordinary buttons. An app that passes an email instead of a
+  handle gets the code step without buttons.
 
 #### Redirect URIs
 

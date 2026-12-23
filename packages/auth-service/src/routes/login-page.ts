@@ -19,6 +19,9 @@
  *        from pds-core (/_internal/par-login-hint) and inlined so the
  *        hand-off can carry it. The page is served with
  *        `Cache-Control: no-store` so that state is not cached.
+ *      - The social buttons on the code step too, for the account of the
+ *        handle the client passed, when the operator set default ones
+ *        (EPDS_DEFAULT_SOCIAL_PROVIDERS)
  *      - A fixed error message when a social sign-in came back with
  *        ?epds_social_error= (see lib/social-sign-in-error.ts)
  *      - "Recover with backup email" link (shown by default; clients
@@ -123,8 +126,10 @@ import {
 import { fetchDeviceAccountEmails } from '../lib/fetch-device-accounts.js'
 import { AUTH_FLOW_COOKIE, AUTH_FLOW_TTL_MS } from '../lib/auth-flow.js'
 import {
+  KNOWN_ACCOUNT_PARAM,
   SOCIAL_ERROR_PARAM,
   SOCIAL_PROVIDER_PARAM,
+  isKnownAccount,
   socialSignInErrorMessage,
 } from '../lib/social-sign-in-error.js'
 
@@ -433,10 +438,15 @@ export function createLoginPageRouter(
           internalSecret,
         )
       : null
-    const { prefillEmail, flowEmail } = splitResolvedHint(
-      effectiveLoginHint,
-      resolvedEmail,
-    )
+    const hint = splitResolvedHint(effectiveLoginHint, resolvedEmail)
+    const { prefillEmail } = hint
+    // A social sign-in started from the code step that failed, or was for
+    // another account, returns to the code step: the flow still holds the
+    // email of the account whose handle the person gave.
+    const flowEmail =
+      socialErrorReturn && existingFlow && isKnownAccount(req.query)
+        ? ctx.db.getAuthFlowLoginHintEmail(existingFlow.flowId)
+        : hint.flowEmail
 
     // Only fetch device-bound emails when we actually need them: the
     // cookie pair is present AND a hint resolved. Otherwise the existing
@@ -687,7 +697,7 @@ export function createLoginPageRouter(
     //
     // A social start that failed renders the email step with the reason
     // and sends no code: the user asked for the provider, not a code.
-    const hasLoginHint = !!resolvedEmail
+    const hasLoginHint = !!(resolvedEmail ?? flowEmail)
     const initialStep = hasLoginHint && !startSocialProvider ? 'otp' : 'email'
 
     // Pillar 3 — Idempotency (Option A): when this is a duplicate GET for an
@@ -745,6 +755,7 @@ export function createLoginPageRouter(
           : socialSignInErrorMessage(
               req.query[SOCIAL_ERROR_PARAM],
               req.query[SOCIAL_PROVIDER_PARAM],
+              initialStep === 'otp',
             ),
       }),
     )
@@ -1034,6 +1045,17 @@ export function renderLoginPage(input: {
 
   const alternativesHtml = renderAlternativesHtml(handleLoginUrl, offeredSocial)
 
+  // Someone who gave their handle at the app starts on the code step and
+  // never sees the buttons above. With the operator's default buttons on,
+  // offer them here too, for the account of that handle only: the script
+  // marks a sign-in started from here (see KNOWN_ACCOUNT_PARAM).
+  const codeStepSocialHtml =
+    opts.initialStep === 'otp' &&
+    useFlowEmail &&
+    opts.defaultSocialProviders?.length
+      ? renderAlternativesHtml('', offeredSocial)
+      : ''
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1179,7 +1201,14 @@ export function renderLoginPage(input: {
         <button type="button" class="btn-secondary" id="btn-back">Use different email</button>
       </div>
       <a href="/auth/recover?request_uri=${encodeURIComponent(opts.pdsPublicUrl + '/placeholder')}"
-         class="recovery-link" id="recovery-link">Recover with backup email</a>
+         class="recovery-link" id="recovery-link">Recover with backup email</a>${
+           codeStepSocialHtml
+             ? `
+      <div id="code-step-social">
+      ${codeStepSocialHtml}
+      </div>`
+             : ''
+         }
     </div>
     ${renderBackToAppLink(opts.backToApp)}
     </div>
@@ -1742,7 +1771,17 @@ export function renderLoginPage(input: {
             errorCallbackURL:
               '/auth/complete?${SOCIAL_PROVIDER_PARAM}=' +
               encodeURIComponent(provider),
-          };
+          };${
+            codeStepSocialHtml
+              ? `
+          // From the code step it is for the account of the handle the
+          // person gave, and comes back to that step if it is not.
+          if (btn.closest('#code-step-social')) {
+            body.errorCallbackURL += '&${KNOWN_ACCOUNT_PARAM}=1';
+            body.callbackURL = body.errorCallbackURL;
+          }`
+              : ''
+          }
           // Google preselects the account for an address the user has
           // already entered. The field holds a handle in ATProto mode, so
           // it is only sent while it holds a valid email address.
@@ -1813,7 +1852,14 @@ export function renderLoginPage(input: {
         currentEmail = '';
         // Whatever they type next is theirs; never fall back to the
         // address the server resolved from the hint.
-        useFlowEmail = false;
+        useFlowEmail = false;${
+          codeStepSocialHtml
+            ? `
+        // Nor offer the buttons that sign in to that account only; the
+        // email step has its own.
+        document.getElementById('code-step-social').style.display = 'none';`
+            : ''
+        }
         emailInput.focus();
       }
 
