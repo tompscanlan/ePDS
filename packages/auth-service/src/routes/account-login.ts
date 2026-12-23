@@ -19,7 +19,11 @@ import { escapeHtml, maskEmail, createLogger } from '@certified-app/shared'
 import { createAsyncRouter } from '../lib/async-router.js'
 import { asRequestString } from '../lib/validation.js'
 import type { AuthServiceContext } from '../context.js'
-import { buildOtpInputFilter, buildOtpInputProps } from '../otp-input.js'
+import {
+  buildOtpInputFilter,
+  buildOtpInputProps,
+  describeOtpCode,
+} from '../otp-input.js'
 import type { BetterAuthInstance } from '../better-auth.js'
 import { poweredByCss, poweredByHtml } from '../lib/page-helpers.js'
 import { hasVerifiedEmail } from '../lib/verified-email.js'
@@ -231,7 +235,7 @@ function renderOtpForm(opts: {
   <div class="page-wrap">
     <div class="container">
       <h1>Enter your code</h1>
-      <p id="otp-help" class="subtitle">We sent a ${opts.otpLength}-${opts.otpCharset === 'alphanumeric' ? 'character' : 'digit'} code to <strong>${escapeHtml(maskedEmail)}</strong></p>
+      <p id="otp-help" class="subtitle">We sent ${describeOtpCode(opts.otpLength, opts.otpCharset)} to <strong>${escapeHtml(maskedEmail)}</strong></p>
       ${opts.error ? '<p class="error" role="alert">' + escapeHtml(opts.error) + '</p>' : ''}
       <form method="POST" action="/account/verify-otp">
         <input type="hidden" name="csrf" value="${escapeHtml(opts.csrfToken)}">

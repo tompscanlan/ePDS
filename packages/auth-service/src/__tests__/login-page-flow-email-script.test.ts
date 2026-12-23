@@ -224,6 +224,20 @@ describe('login page script with a server-held email (handle/DID hint)', () => {
     expect(page.el('otp-subtitle').textContent).toContain(FLOW_MASKED)
   })
 
+  it('says how long the code is, with the right article, on both paths', async () => {
+    const byHandle = mountPage({ ...flowMode, otpLength: 8 })
+    await byHandle.settle()
+    expect(byHandle.el('otp-subtitle').textContent).toBe(
+      `We sent an 8-digit code to ${FLOW_MASKED}`,
+    )
+
+    const byEmail = mountPage({ initialStep: 'email', otpLength: 6 })
+    await byEmail.submitEmail('alice@example.com')
+    expect(byEmail.el('otp-subtitle').textContent).toBe(
+      'We sent a 6-digit code to al***@example.com',
+    )
+  })
+
   it('does not auto-send on a duplicate load, but Resend still sends useFlowEmail', async () => {
     const page = mountPage({ ...flowMode, otpAlreadySent: true })
     await page.settle()

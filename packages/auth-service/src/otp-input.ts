@@ -34,6 +34,20 @@ export function buildOtpInputProps(
   }
 }
 
+/**
+ * The code in a sentence, with its article: "a 6-digit code", "an 8-digit
+ * code". Of the lengths OTP_LENGTH allows (4 to 12), eight and eleven start
+ * with a vowel sound.
+ */
+export function describeOtpCode(
+  otpLength: number,
+  otpCharset: OtpCharset,
+): string {
+  const article = otpLength === 8 || otpLength === 11 ? 'an' : 'a'
+  const unit = otpCharset === 'alphanumeric' ? 'character' : 'digit'
+  return `${article} ${otpLength}-${unit} code`
+}
+
 /** Build the character-removal pattern shared by server-rendered OTP inputs. */
 export function buildOtpInputFilter(otpCharset: OtpCharset): RegExp {
   return otpCharset === 'alphanumeric' ? /[^A-Za-z0-9]/g : /\D/g

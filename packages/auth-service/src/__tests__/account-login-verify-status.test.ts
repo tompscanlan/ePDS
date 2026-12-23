@@ -85,6 +85,7 @@ describe('POST /account/verify-otp refusal messages', () => {
     const r = await verifyWithStatus(s)
     expect(r.status).toBe(200)
     expect(r.html).toContain('Invalid or expired code')
+    expect(r.html).toContain('We sent a 6-digit code to')
   })
 
   it.each([429, 500])('does not blame the code for %i', async (s) => {

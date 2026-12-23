@@ -19,7 +19,11 @@ import { createLogger, escapeHtml, maskEmail } from '@certified-app/shared'
 import { createAsyncRouter } from '../lib/async-router.js'
 import { asRequestString, hasEmailFormat } from '../lib/validation.js'
 import type { AuthServiceContext } from '../context.js'
-import { buildOtpInputFilter, buildOtpInputProps } from '../otp-input.js'
+import {
+  buildOtpInputFilter,
+  buildOtpInputProps,
+  describeOtpCode,
+} from '../otp-input.js'
 import { resolveClientBranding } from '../lib/client-metadata.js'
 import {
   renderOptionalStyleTag,
@@ -438,7 +442,7 @@ export function renderRecoveryOtpForm(opts: {
   <div class="page-wrap">
     <div class="container">
       <h1>Enter recovery code</h1>
-      <p id="code-help" class="subtitle">If a backup email matches, we sent a ${opts.otpLength}-${opts.otpCharset === 'alphanumeric' ? 'character' : 'digit'} code to <strong>${escapeHtml(maskedEmail)}</strong></p>
+      <p id="code-help" class="subtitle">If a backup email matches, we sent ${describeOtpCode(opts.otpLength, opts.otpCharset)} to <strong>${escapeHtml(maskedEmail)}</strong></p>
       ${opts.error ? '<p class="error" role="alert">' + escapeHtml(opts.error) + '</p>' : ''}
       <form method="POST" action="/auth/recover/verify">
         <input type="hidden" name="csrf" value="${escapeHtml(opts.csrfToken)}">

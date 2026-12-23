@@ -1026,7 +1026,7 @@ describe('renderLoginPage OTP grid charset filter', () => {
   it('declares otpCharset once, above the filter that reads it', () => {
     const html = renderDefault()
     expect(html.match(/var otpCharset =/g)).toHaveLength(1)
-    expect(html.match(/var otpLength =/g)).toHaveLength(1)
+    expect(html.match(/var otpDescription =/g)).toHaveLength(1)
     // filterOtpChars is only ever called from event handlers, but keeping
     // the declaration above it removes any reliance on var hoisting.
     expect(html.indexOf('var otpCharset =')).toBeLessThan(

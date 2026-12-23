@@ -79,7 +79,11 @@ import {
   type ConnectOnlyProvider,
   type ConnectOnlyProviderId,
 } from '../lib/connect-only-providers.js'
-import { buildOtpInputFilter, buildOtpInputProps } from '../otp-input.js'
+import {
+  buildOtpInputFilter,
+  buildOtpInputProps,
+  describeOtpCode,
+} from '../otp-input.js'
 import {
   resolveLoginHint,
   fetchParLoginHint,
@@ -1261,7 +1265,7 @@ export function renderLoginPage(input: {
       var termsEl = document.getElementById('terms');
       var otpBoxes = Array.prototype.slice.call(document.querySelectorAll('.otp-box'));
       var hiddenCode = document.getElementById('code');
-      var otpLength = ${opts.otpLength};
+      var otpDescription = ${toScriptJson(describeOtpCode(opts.otpLength, opts.otpCharset))};
       var otpCharset = ${toScriptJson(opts.otpCharset)};
 
       // PAR heartbeat — slides the upstream request_uri inactivity
@@ -1831,7 +1835,7 @@ export function renderLoginPage(input: {
         useFlowEmail = false;
         otpEmailInput.value = email;
         var masked = email.replace(/(.{2})[^@]*(@.*)/, '$1***$2');
-        otpSubtitle.textContent = 'We sent a ' + otpLength + (otpCharset === 'alphanumeric' ? '-character' : '-digit') + ' code to ' + masked;
+        otpSubtitle.textContent = 'We sent ' + otpDescription + ' to ' + masked;
         stepEmail.classList.add('hidden');
         stepOtp.classList.add('active');
         headingEl.textContent = 'Enter your code';
@@ -2181,7 +2185,7 @@ export function renderLoginPage(input: {
             } else if (result.error) {
               showError(result.error);
             } else {
-              otpSubtitle.textContent = 'We sent a ' + otpLength + (otpCharset === 'alphanumeric' ? '-character' : '-digit') + ' code to ' + masked;
+              otpSubtitle.textContent = 'We sent ' + otpDescription + ' to ' + masked;
             }
           });
         }

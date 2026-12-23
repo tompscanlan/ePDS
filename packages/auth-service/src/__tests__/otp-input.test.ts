@@ -12,8 +12,10 @@ import { describe, it, expect } from 'vitest'
 import {
   buildOtpInputFilter,
   buildOtpInputProps,
+  describeOtpCode,
   resolvePreviewOtpCharset,
 } from '../otp-input.js'
+import { renderRecoveryOtpForm } from '../routes/recovery.js'
 
 describe('Recovery flow: OTP input props', () => {
   it('numeric charset produces digit-only pattern and zero placeholder', () => {
@@ -75,6 +77,39 @@ describe('Server-rendered OTP character filter', () => {
 
   it('preserves letters and digits under the alphanumeric policy', () => {
     expect('a1-!'.replace(buildOtpInputFilter('alphanumeric'), '')).toBe('a1')
+  })
+})
+
+describe('describeOtpCode', () => {
+  // Every length OTP_LENGTH allows.
+  it.each([
+    [4, 'a 4-digit code'],
+    [5, 'a 5-digit code'],
+    [6, 'a 6-digit code'],
+    [7, 'a 7-digit code'],
+    [8, 'an 8-digit code'],
+    [9, 'a 9-digit code'],
+    [10, 'a 10-digit code'],
+    [11, 'an 11-digit code'],
+    [12, 'a 12-digit code'],
+  ])('%i', (length, text) => {
+    expect(describeOtpCode(length, 'numeric')).toBe(text)
+  })
+
+  it('says character for a code with letters', () => {
+    expect(describeOtpCode(8, 'alphanumeric')).toBe('an 8-character code')
+  })
+
+  it('is what the recovery page says', () => {
+    const html = renderRecoveryOtpForm({
+      email: 'user@example.com',
+      csrfToken: 'csrf',
+      requestUri: 'urn:ietf:params:oauth:request_uri:req-abc',
+      otpLength: 8,
+      otpCharset: 'numeric',
+      heartbeatEnabled: false,
+    })
+    expect(html).toContain('we sent an 8-digit code to')
   })
 })
 
