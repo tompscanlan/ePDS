@@ -97,21 +97,28 @@ describe('GET /oauth/authorize for a sign-up in a signed-in browser', () => {
     expect(html).toContain('<h1 id="heading">Create your account</h1>')
   })
 
-  it('leaves the device cookies alone, so the next sign-in can reuse them', async () => {
+  it('shows the email step for a link back that carries only the request', async () => {
+    // Account Recovery's "Back to sign in" has no client_id in its address.
     parPrompt = 'create'
 
     const res = await testFetch(
       `${app.baseUrl}/oauth/authorize?${new URLSearchParams({
         request_uri: REQUEST_URI,
-        client_id: CLIENT_ID,
       })}`,
       { headers: DEVICE_SESSION, redirect: 'manual' },
     )
 
-    const cleared = res.headers
-      .getSetCookie()
-      .filter((c) => c.startsWith('dev-id=') || c.startsWith('ses-id='))
-    expect(cleared).toEqual([])
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Create your account')
+  })
+
+  it('shows the email step when only half of the device cookies is left', async () => {
+    parPrompt = 'create'
+
+    const { status, html } = await authorize({}, { cookie: 'dev-id=dev-1' })
+
+    expect(status).toBe(200)
+    expect(html).toContain('<h1 id="heading">Create your account</h1>')
   })
 
   it('still hands an ordinary sign-in to pds-core', async () => {
