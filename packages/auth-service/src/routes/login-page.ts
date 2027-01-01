@@ -402,13 +402,20 @@ export function createLoginPageRouter(
     // which marks its link epds_entry=signup. "Another account" marks its
     // link epds_entry=another-account: that choice outranks a client's
     // prompt=create, since the person just said they are signing in. Only
-    // the wording follows: session reuse is still decided by prompt=login,
-    // which both links also set.
+    // the wording follows the links: for them session reuse is still decided
+    // by prompt=login, which both also set.
+    //
+    // A client's own prompt=create also keeps the request on this page (see
+    // the session-reuse check below). pds-core's upstream would answer it
+    // with its stock sign-up form, which asks for a handle and an invite
+    // code the person does not have. Only the pushed request counts, never
+    // a prompt in the address. The email step cannot make a duplicate: an
+    // email that has an account signs in to it.
     const entry = parseEpdsEntry(req.query[EPDS_ENTRY_PARAM])
     const anotherAccount = entry === EPDS_ENTRY_ANOTHER_ACCOUNT
+    const clientAskedSignup = await fetchParSignup(parLookup)
     const signup =
-      entry === EPDS_ENTRY_SIGNUP ||
-      (!anotherAccount && requestUri ? await fetchParSignup(parLookup) : false)
+      entry === EPDS_ENTRY_SIGNUP || (!anotherAccount && clientAskedSignup)
 
     // pds-core holds no live request for this request_uri: it went five
     // minutes without a visit, was already used, or never existed. Handing
@@ -480,6 +487,7 @@ export function createLoginPageRouter(
     if (
       !socialErrorReturn &&
       !startSocialProvider &&
+      !clientAskedSignup &&
       shouldReuseSession(sessionReuseReq, {
         resolvedEmail,
         deviceBoundEmails,
@@ -515,6 +523,12 @@ export function createLoginPageRouter(
     // cookies in both host-only and shared-parent-domain scopes so the
     // next OAuth flow gets a clean slate — otherwise the orphan half
     // keeps bouncing through pds-core's auth-ui-guard every time.
+    if (clientAskedSignup && cookiePair) {
+      logger.info(
+        { requestUri: requestUri.slice(0, 60), clientId },
+        'Client asked for sign-up: showing the email step, device session not reused',
+      )
+    }
     const orphan = hasOrphanDeviceCookie(sessionReuseReq)
     if (orphan.isOrphan) {
       const cookieDomain = deriveSharedCookieDomain(
